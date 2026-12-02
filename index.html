@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Футбольный Менеджер</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app"></div>
+<div id="err" style="color:#0f0;padding:12px;font-family:monospace;white-space:pre-wrap;background:#111;"></div>
+<script>
+function out(t){var e=document.getElementById('err');e.textContent+=t+'\n';}
+function showErr(){document.getElementById('err').style.display='block';}
+window.onerror=function(m,s,l,c){showErr();out('ОШИБКА: '+m+' (строка '+l+')');return true;};
+out('Загружаю данные...');
+fetch('data.js?nocache='+Date.now()).then(function(r){return r.text();}).then(function(txt){
+  out('data.js: '+txt.length+' символов');
+  var cut=txt.length;
+  var i1=txt.indexOf('const LEAGUES');
+  var i2=i1>=0?txt.indexOf('const LEAGUES',i1+1):-1;
+  var c1=txt.indexOf('// ===== ДАННЫЕ');
+  var c2=c1>=0?txt.indexOf('// ===== ДАННЫЕ',c1+1):-1;
+  if(i2>=0) cut=Math.min(cut,i2);
+  if(c2>=0) cut=Math.min(cut,c2);
+  var clean=txt.slice(0,cut);
+  out(cut<txt.length?'Дубликат вырезан с символа '+cut:'Без дубликата');
+  try{ new Function(clean); out('Синтаксис data.js: ОК'); }catch(e){ out('СИНТАКСИС data.js: '+e.message); }
+  var s=document.createElement('script'); s.textContent=clean; document.body.appendChild(s);
+  if(typeof LEAGUES==='undefined'){ showErr(); out('LEAGUES не создан — стоп'); return null; }
+  out('Лиг: '+LEAGUES.length);
+  LEAGUES.forEach(function(L,i){
+    var ks=Object.keys(L).join(',');
+    var tm=L.teams||L.clubs||[];
+    var bad=0;
+    tm.forEach(function(t){ if(!t) bad++; else if(t.rating===undefined&&t.r===undefined) bad++; });
+    out('Лига '+i+' ['+ks+'] команд: '+tm.length+' без r/rating: '+bad);
+  });
+  try{ out('Пример команды: '+JSON.stringify((LEAGUES[0].teams||[])[0])); }catch(e){}
+  LEAGUES.forEach(function(L){
+    if(L.name===undefined&&L.n!==undefined)L.name=L.n;
+    if(!Array.isArray(L.teams)&&Array.isArray(L.clubs))L.teams=L.clubs;
+    (L.teams||[]).forEach(function(t){
+      if(t){
+        if(t.rating===undefined&&t.r!==undefined)t.rating=t.r;
+        if(t.name===undefined&&t.n!==undefined)t.name=t.n;
+        if(t.stadium===undefined&&t.s!==undefined)t.stadium=t.s;
+      }
+    });
+  });
+  out('Алиасы проставлены: r→rating, n→name, s→stadium');
+  return fetch('game.js?nocache='+Date.now()).then(function(r2){return r2.text();});
+}).then(function(g){
+  if(!g) return;
+  out('game.js: '+g.length+' символов');
+  var lines=g.split('\n');
+  for(var i=0;i<lines.length;i++){
+    if(lines[i].indexOf('rating')>=0) out('game.js стр. '+(i+1)+': '+lines[i].trim().slice(0,140));
+  }
+  var s2=document.createElement('script'); s2.textContent=g; document.body.appendChild(s2);
+  if(typeof startApp==='function'){
+    try{ startApp(); out('startApp вызван'); }
+    catch(e){ out('ОШИБКА СТАРТА: '+e.message); out((e.stack||'').split('\n').slice(0,3).join(' | ')); }
+  } else out('startApp не найден');
+  var a=document.getElementById('app');
+  if(a&&a.innerHTML) out('ЭКРАН ОТРИСОВАН ✔');
+  else showErr();
+}).catch(function(e){ showErr(); out('ОШИБКА ЗАГРУЗКИ: '+e.message); });
+</script>
+</body>
+</html>
