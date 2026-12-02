@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Футбольный Менеджер</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app"></div>
+<div id="err" style="color:#0f0;padding:12px;font-family:monospace;white-space:pre-wrap;background:#111;"></div>
+<script>
+function out(t){document.getElementById('err').textContent+=t+'\n';}
+window.onerror=function(m,s,l,c){out('ОШИБКА: '+m+' (строка '+l+')');return false;};
+out('Загружаю данные...');
+fetch('data.js').then(function(r){return r.text();}).then(function(txt){
+  out('data.js: '+txt.length+' символов');
+  var cut=txt.length;
+  var i1=txt.indexOf('const LEAGUES');
+  var i2=i1>=0?txt.indexOf('const LEAGUES',i1+1):-1;
+  var c1=txt.indexOf('// ===== ДАННЫЕ');
+  var c2=c1>=0?txt.indexOf('// ===== ДАННЫЕ',c1+1):-1;
+  if(i2>=0) cut=Math.min(cut,i2);
+  if(c2>=0) cut=Math.min(cut,c2);
+  var clean=txt.slice(0,cut);
+  out(cut<txt.length?'Найден дубликат — обрезаю файл с символа '+cut:'Дубликат не найден, беру файл целиком');
+  var s=document.createElement('script');
+  s.textContent=clean;
+  document.body.appendChild(s);
+  out('LEAGUES: '+(typeof LEAGUES!=='undefined'?'ОК':'НЕТ'));
+  return fetch('game.js').then(function(r2){return r2.text();});
+}).then(function(g){
+  out('game.js: '+g.length+' символов');
+  var s2=document.createElement('script');
+  s2.textContent=g;
+  document.body.appendChild(s2);
+  setTimeout(function(){
+    var a=document.getElementById('app');
+    if(typeof startApp==='function'&&a&&!a.innerHTML){
+      out('Пробую запустить игру вручную...');
+      try{startApp();}catch(e){out('ОШИБКА СТАРТА: '+e.message);}
+    }
+    if(a&&a.innerHTML){document.getElementById('err').style.display='none';}
+  },300);
+}).catch(function(e){
+  out('ОШИБКА ЗАГРУЗКИ: '+e.message);
+});
+</script>
+</body>
+</html>
