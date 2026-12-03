@@ -1,7 +1,7 @@
 'use strict';
 /* =========================================================
-   ФУТБОЛЬНЫЙ МЕНЕДЖЕР v5.2
-   Заявка отдельно · состав и схема собираются перед матчем
+   ФУТБОЛЬНЫЙ МЕНЕДЖЕР v5.3
+   Предматчевая доска: игроки стоят на поле по линиям схемы
    ========================================================= */
 
 /* ---------- Утилиты ---------- */
@@ -76,8 +76,13 @@ input.mkt:focus{border-color:var(--accent)}
 .dot{position:absolute;width:40px;height:48px;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 4px rgba(0,0,0,.45))}
 .dot .av{display:block;width:34px;height:34px;border-radius:50%;overflow:hidden;margin:0 auto;border:2px solid rgba(255,255,255,.85);background:#ccc}
 .dot .num{display:block;text-align:center;font-size:10px;font-weight:800;color:#fff;text-shadow:0 1px 2px #000;line-height:12px;margin-top:1px}
+.dot .sb{display:block;text-align:center;font-size:8px;font-weight:700;color:#fff;text-shadow:0 1px 2px #000;line-height:10px;white-space:nowrap;overflow:hidden}
 .dot.opp .av{border-color:#a8d4ff}
 .dot.gk .av{border-color:#ffd23f;box-shadow:0 0 0 2px rgba(255,210,63,.6)}
+.dot.empty{background:rgba(255,255,255,.08);border:2px dashed rgba(255,255,255,.5);box-shadow:none;border-radius:50%;width:36px;height:36px;flex-direction:column;display:flex;align-items:center;justify-content:center}
+.dot.empty .ph{font-size:15px;font-weight:800;color:#fff;line-height:16px}
+.dot.empty .lb{font-size:8px;font-weight:700;color:var(--dim);line-height:9px}
+.dot.pick{box-shadow:0 0 0 3px var(--accent);border-radius:50%}
 .events{max-height:280px;overflow-y:auto}
 .ev{padding:6px 8px;border-left:3px solid var(--line);margin:4px 0;font-size:13px}
 .ev.goal{border-color:var(--accent);background:rgba(255,201,60,.1);font-weight:700}
@@ -197,7 +202,7 @@ function newGame(clubId, clubsPre, slot){
      mkt:{q:'',pos:'all',sort:'ovr',tab:'search'}};
   genFreeAgents();
   setupEuro();
-  addNews('Добро пожаловать в '+clubs[clubId].name+'! Бюджет: '+fmtM(clubs[clubId].budget)+'. Состав собирай перед матчем!');
+  addNews('Добро пожаловать в '+clubs[clubId].name+'! Бюджет: '+fmtM(clubs[clubId].budget)+'. Состав собирай на доске перед матчем!');
   save();
 }
 
@@ -237,10 +242,9 @@ function pickXI(c){
   const byPos={};
   for(const p of fit){ const k=bucketOf(p.pos); if(!byPos[k]) byPos[k]=[]; byPos[k].push(p); }
   for(const k in byPos) byPos[k].sort((a,b)=>effOvr(b)-effOvr(a));
-  const xi={gk:[],def:[],mid:[],fw:[]};
-  for(const k of ['gk','def','mid','fw']){
-    xi[k]=(byPos[k]||[]).slice(0,f[['gk','def','mid','fw'].indexOf(k)]);
-  }
+  const xi={gk:[],def:[],mid:[],fw:[],bench:[]};
+  const keys=['gk','def','mid','fw'];
+  keys.forEach((k,idx)=>{ xi[k]=(byPos[k]||[]).slice(0,f[idx]); });
   const used=new Set([...xi.gk,...xi.def,...xi.mid,...xi.fw]);
   xi.bench=fit.filter(p=>!used.has(p));
   return xi;
@@ -248,6 +252,7 @@ function pickXI(c){
 function fatigueMatch(xi,bench){
   for(const k of ['gk','def','mid','fw']){
     for(const p of xi[k]){
+      if(!p) continue;
       p.fit=clamp((p.fit==null?100:p.fit)-ri(14,22),15,100);
       if(p.fit<40 && chance(0.10)) p.inj=Math.max(p.inj,ri(1,2));
     }
@@ -658,7 +663,7 @@ function scorerPick(xi){
   for(const p of xi.def) pool.push({p:p,w:0.6});
   let r=Math.random()*sum(pool,x=>x.w);
   for(const x of pool){ r-=x.w; if(r<=0) return x.p; }
-  return pool[0].p;
+  return pool[0]?pool[0].p:null;
 }
 function liveTick(mins){
   if(!S.live) return;
@@ -668,15 +673,19 @@ function liveTick(mins){
     const A=strengthOf(S.live.xiH), B=strengthOf(S.live.xiA);
     if(chance(clamp(1.35*Math.pow(A.att/B.def,2.4)*1.12*S.live.modsH*mm(hc)/90,0,0.12))){
       const p=scorerPick(S.live.xiH);
-      p.goals=(p.goals||0)+1;
-      S.live.hs++;
-      S.live.events.push({m:S.live.min, cls:'goal', text:'⚽ ГОЛ! '+p.name+' ('+hc.name+') — '+S.live.hs+':'+S.live.as});
+      if(p){
+        p.goals=(p.goals||0)+1;
+        S.live.hs++;
+        S.live.events.push({m:S.live.min, cls:'goal', text:'⚽ ГОЛ! '+p.name+' ('+hc.name+') — '+S.live.hs+':'+S.live.as});
+      }
     }
     if(chance(clamp(1.35*Math.pow(B.att/A.def,2.4)*1.0*S.live.modsA*mm(ac)/90,0,0.12))){
       const p=scorerPick(S.live.xiA);
-      p.goals=(p.goals||0)+1;
-      S.live.as++;
-      S.live.events.push({m:S.live.min, cls:'goal', text:'⚽ ГОЛ! '+p.name+' ('+ac.name+') — '+S.live.hs+':'+S.live.as});
+      if(p){
+        p.goals=(p.goals||0)+1;
+        S.live.as++;
+        S.live.events.push({m:S.live.min, cls:'goal', text:'⚽ ГОЛ! '+p.name+' ('+ac.name+') — '+S.live.hs+':'+S.live.as});
+      }
     }
     if(chance(0.012)) cardLive('h');
     if(chance(0.012)) cardLive('a');
@@ -691,14 +700,14 @@ function liveTick(mins){
 function cardLive(side){
   const L=S.live;
   const xi=side==='h'?L.xiH:L.xiA;
-  const all=xiAll(xi);
+  const all=xiAll(xi).filter(Boolean);
   if(!all.length) return;
   const p=pick(all);
   L.yl[side][p.name]=(L.yl[side][p.name]||0)+1;
   if(L.yl[side][p.name]>=2){
     L.events.push({m:L.min, cls:'red', text:'🟥 КРАСНАЯ карточка! '+p.name+' покидает поле'});
     const arrs=['gk','def','mid','fw'];
-    for(const k of arrs){ const i=xi[k].indexOf(p); if(i>=0){ xi[k].splice(i,1); break; } }
+    for(const k of arrs){ const i=xi[k].indexOf(p); if(i>=0){ xi[k][i]=null; break; } }
     L[side==='h'?'modsH':'modsA']*=0.88;
   } else {
     L.events.push({m:L.min, cls:'', text:'🟨 Жёлтая карточка: '+p.name});
@@ -707,7 +716,7 @@ function cardLive(side){
 function injuryLive(side){
   const L=S.live;
   const xi=side==='h'?L.xiH:L.xiA;
-  const all=xiAll(xi);
+  const all=xiAll(xi).filter(Boolean);
   if(!all.length) return;
   const p=pick(all);
   p.inj=ri(1,3);
@@ -715,7 +724,7 @@ function injuryLive(side){
   const same=(xi.bench||[]).find(b=>b.pos===p.pos);
   if(same){
     const arrs=['gk','def','mid','fw'];
-    for(const k of arrs){ const i=xi[k].indexOf(p); if(i>=0){ xi[k].splice(i,1); xi[k].push(same); break; } }
+    for(const k of arrs){ const i=xi[k].indexOf(p); if(i>=0){ xi[k][i]=same; break; } }
     xi.bench.splice(xi.bench.indexOf(same),1);
     L.events.push({m:L.min, cls:'info', text:'🔁 Автозамена: '+same.name+' выходит на поле'});
   }
@@ -724,12 +733,13 @@ function aiSub(side){
   const L=S.live;
   const xi=side==='h'?L.xiH:L.xiA;
   if(!xi.bench.length) return;
-  const all=xiAll(xi);
+  const all=xiAll(xi).filter(Boolean);
+  if(!all.length) return;
   const out=all.sort((a,b)=>a.ovr-b.ovr)[0];
-  const same=xi.bench.find(b=>b.pos===out.pos)||xi.bench[0];
+  const same=xi.bench.find(b=>bucketOf(b.pos)===bucketOf(out.pos))||xi.bench[0];
   if(!same) return;
   const arrs=['gk','def','mid','fw'];
-  for(const k of arrs){ const i=xi[k].indexOf(out); if(i>=0){ xi[k].splice(i,1); xi[k].push(same); break; } }
+  for(const k of arrs){ const i=xi[k].indexOf(out); if(i>=0){ xi[k][i]=same; break; } }
   xi.bench.splice(xi.bench.indexOf(same),1);
   xi.bench.push(out);
 }
@@ -759,8 +769,7 @@ function doSub(bIdx){
   const p=xi[L.selOut.pos][L.selOut.idx];
   const b=xi.bench[bIdx];
   if(!p||!b) return;
-  xi[L.selOut.pos].splice(L.selOut.idx,1);
-  xi[L.selOut.pos].push(b);
+  xi[L.selOut.pos][L.selOut.idx]=b;
   xi.bench.splice(bIdx,1);
   xi.bench.push(p);
   L.subsLeft--;
@@ -789,59 +798,122 @@ function finishLive(){
   else finishWeek();
 }
 
-/* ---------- Подготовка к матчу (как в Superkickoff) ---------- */
+/* ---------- Подготовка к матчу: доска со слотами ---------- */
 function openPreMatch(fx){
   if(S.weekPlayed.includes(matchKey(fx))){
     const rest=userFixtures().find(f=>!S.weekPlayed.includes(matchKey(f)));
     if(rest) openPreMatch(rest); else finishWeek();
     return;
   }
-  S.pre={fx:fx, xi:pickXI(myClub())};
+  S.pre={fx:fx, xi:pickXI(myClub()), sel:null};
   S.view='pre'; render();
 }
 function preFormation(f){
   myClub().formation=f;
   S.pre.xi=pickXI(myClub());
+  S.pre.sel=null;
   save(); render();
 }
 function preAuto(){
   S.pre.xi=pickXI(myClub());
+  S.pre.sel=null;
   msg('Состав собран автоматически: самые свежие игроки в основе.');
   render();
 }
-function preToggle(idx){
-  const c=myClub();
-  const p=c.players[idx];
-  if(!p||p.inj>0) return;
+const ROWY={gk:88,def:70,mid:48,fw:26};
+const ROWLBL={gk:'ВРТ',def:'ЗАЩ',mid:'ПЗС',fw:'НАП'};
+function preSlotTap(k,i){
   const xi=S.pre.xi;
-  const k=bucketOf(p.pos);
-  const inXI=xi[k].indexOf(p);
-  if(inXI>=0){
-    xi[k].splice(inXI,1);
-    xi.bench.push(p);
+  if(xi[k][i]){
+    xi.bench.push(xi[k][i]);
+    xi[k][i]=null;
+    S.pre.sel=null;
     render(); return;
   }
-  const bi=xi.bench.indexOf(p);
-  if(bi<0) return;
-  const f=FORMS[c.formation]||FORMS['4-3-3'];
-  const lim={gk:f[0],def:f[1],mid:f[2],fw:f[3]};
-  if(xi[k].length>=lim[k]){
-    msg('⛔ В схеме '+c.formation+' все места для позиции заняты. Убери кого-то сначала.');
-    render(); return;
-  }
-  xi.bench.splice(bi,1);
-  xi[k].push(p);
+  S.pre.sel=(S.pre.sel&&S.pre.sel.k===k&&S.pre.sel.i===i)?null:{k:k,i:i};
+  render();
+}
+function preAssign(idx){
+  if(!S.pre.sel) return;
+  const xi=S.pre.xi;
+  const k=S.pre.sel.k, i=S.pre.sel.i;
+  const p=xi.bench[idx];
+  if(!p) return;
+  if(p.inj>0){ msg('⛔ '+p.name+' травмирован.'); render(); return; }
+  if(bucketOf(p.pos)!==k){ msg('⛔ На место «'+ROWLBL[k]+'» нужен игрок позиции '+ROWLBL[k]+'.'); render(); return; }
+  const cur=xi[k][i];
+  if(cur) xi.bench.push(cur);
+  xi.bench.splice(idx,1);
+  xi[k][i]=p;
+  S.pre.sel=null;
   if((p.fit||100)<40) msg('⚠ '+p.name+' сильно устал ('+p.fit+'%) — будет играть хуже.');
   render();
 }
 function preStart(){
   const xi=S.pre.xi;
-  const total=xi.gk.length+xi.def.length+xi.mid.length+xi.fw.length;
-  if(!xi.gk.length){ msg('⛔ Нужен хотя бы один вратарь!'); render(); return; }
-  if(total<11){ msg('⛔ В основе должно быть 11 игроков — сейчас '+total+'.'); render(); return; }
+  let total=0, empty=false;
+  for(const k of ['gk','def','mid','fw']){
+    for(const p of xi[k]){ if(p) total++; else empty=true; }
+  }
+  if(empty||total!==11){ msg('⛔ Заполни все 11 мест на доске — сейчас '+total+'.'); render(); return; }
   const fx=S.pre.fx;
   S.pre=null;
   openLive(fx,xi);
+}
+function renderPre(app){
+  const c=myClub();
+  const fx=S.pre.fx;
+  const opp=S.clubs[fx.home===S.clubId?fx.away:fx.home];
+  const xi=S.pre.xi;
+  const f=FORMS[c.formation]||FORMS['4-3-3'];
+  const lim={gk:f[0],def:f[1],mid:f[2],fw:f[3]};
+  let h='<div class="panel center">';
+  h+='<span class="tag">'+(fx.type==='eu'?'🌍 Еврокубок':'🏟 Чемпионат')+' · тур '+Math.min(S.week,MAX_WEEK)+'</span>';
+  h+='<h2>'+esc(c.name)+' — '+esc(opp.name)+'</h2>';
+  h+='<p class="muted">Нажми пустое место на поле, затем игрока из запаса. Нажатие по игроку на поле — убрать в запас.</p></div>';
+  h+='<div class="panel"><b>Схема:</b> ';
+  for(const fm in FORMS) h+='<button class="'+(c.formation===fm?'primary':'')+'" onclick="preFormation(\''+fm+'\')">'+fm+'</button>';
+  h+='<button onclick="preAuto()">⚙ Авто-состав</button></div>';
+  h+='<div class="pitch">';
+  for(const k of ['fw','mid','def','gk']){
+    const n=lim[k];
+    for(let i=0;i<n;i++){
+      const x=n===1?50:(12+(76*i)/(n-1));
+      const y=ROWY[k];
+      const p=xi[k][i];
+      if(p){
+        h+='<div class="dot" style="left:'+x.toFixed(1)+'%;top:'+y+'%" onclick="preSlotTap(\''+k+'\','+i+')">'
+          +'<span class="av">'+avatarSVG(p,false)+'</span>'
+          +'<span class="sb">'+esc(p.name.split(' ').pop())+'</span></div>';
+      } else {
+        const sel=S.pre.sel&&S.pre.sel.k===k&&S.pre.sel.i===i;
+        h+='<div class="dot empty'+(sel?' pick':'')+'" style="left:'+x.toFixed(1)+'%;top:'+y+'%" onclick="preSlotTap(\''+k+'\','+i+')">'
+          +'<span class="ph">+</span><span class="lb">'+ROWLBL[k]+'</span></div>';
+      }
+    }
+  }
+  h+='</div>';
+  if(S.pre.sel){
+    h+='<div class="panel"><h3>Выбери игрока на место «'+ROWLBL[S.pre.sel.k]+'»</h3>';
+    let any=false;
+    xi.bench.forEach((p,idx)=>{
+      if(bucketOf(p.pos)!==S.pre.sel.k) return;
+      any=true;
+      h+='<div class="player" onclick="preAssign('+idx+')"><span class="pos">'+p.pos+'</span><span class="ovr">'+p.ovr+'</span>';
+      h+='<span class="nm">'+avatarHTML(p)+esc(p.name)+'</span>'+fitTag(p)+'</div>';
+    });
+    if(!any) h+='<p class="muted">Подходящих игроков в запасе нет — освободи место или смени схему.</p>';
+    h+='<button onclick="preSlotTap(\''+S.pre.sel.k+'\','+S.pre.sel.i+')">Отмена</button></div>';
+  } else {
+    h+='<h3>Запас ('+xi.bench.length+')</h3>';
+    xi.bench.forEach((p)=>{
+      h+='<div class="player'+(p.inj>0?' tired':'')+'"><span class="pos">'+p.pos+'</span><span class="ovr">'+p.ovr+'</span>';
+      h+='<span class="nm">'+avatarHTML(p)+esc(p.name)+(p.inj>0?'<small>🚑 травма</small>':'<small>нажми «+» на пустом месте на поле</small>')+'</span>'+fitTag(p)+'</div>';
+    });
+  }
+  const filled=['gk','def','mid','fw'].reduce((s,k)=>s+xi[k].filter(Boolean).length,0);
+  h+='<div class="center" style="margin-top:12px"><button class="primary" onclick="preStart()">▶ Начать матч ('+filled+'/11)</button></div>';
+  app.innerHTML=h;
 }
 
 /* ---------- Тур, сезон ---------- */
@@ -986,8 +1058,8 @@ function loadSlot(n){
       if(p.fit==null) p.fit=100;
     }
   }
-  if(S.live){ S.live=null; }
-  if(S.pre){ S.pre=null; }
+  if(S.live) S.live=null;
+  if(S.pre) S.pre=null;
   S.view='hub'; S.msg=null;
   try{
     if(!S.euro||!S.euro.groups||!S.euro.stage) setupEuro();
@@ -1225,7 +1297,7 @@ function tabOverview(){
 function tabSquad(){
   const c=myClub();
   let h='<h3>Заявка клуба</h3>';
-  h+='<p class="muted">Игроков: '+c.players.length+' из 30 · мин. 16. Схема и стартовый состав выбираются перед матчем — при нажатии «Играть». 🔋 — свежесть.</p>';
+  h+='<p class="muted">Игроков: '+c.players.length+' из 30 · мин. 16. Схема и стартовый состав — на доске перед матчем. 🔋 — свежесть.</p>';
   const groups=[['ВРТ','Вратари'],['ЗАЩ','Защитники'],['ПЗС','Полузащитники'],['НАП','Нападающие']];
   for(const g of groups){
     const list=c.players.filter(p=>p.pos===g[0]).sort((a,b)=>b.ovr-a.ovr);
@@ -1245,13 +1317,11 @@ function tabSquad(){
   return h;
 }
 function tabTableWrap(){
-  let h='<div class="seg"><button class="on" onclick="render()">📊 Таблица</button><button onclick="showCal()">📅 Календарь</button></div>';
-  return h+tabTable(myLeague());
+  let h='<div class="seg"><button class="'+(S.calMode?'':'on')+'" onclick="setCal(0)">📊 Таблица</button><button class="'+(S.calMode?'on':'')+'" onclick="setCal(1)">📅 Календарь</button></div>';
+  return h+(S.calMode?tabCalendar():tabTable(myLeague()));
 }
-let calMode=false;
-function showCal(){ calMode=!calMode; render(); }
+function setCal(v){ S.calMode=!!v; render(); }
 function tabTable(lid){
-  if(calMode) return tabCalendar();
   const ids=tableSort(lid);
   const L=LEAGUES.find(x=>x.id===lid);
   let h='<h3>'+L.short+' — сезон '+S.season+'</h3>';
@@ -1386,43 +1456,6 @@ function tabTrophies(){
   return h;
 }
 
-/* ---------- Экран подготовки к матчу ---------- */
-function renderPre(app){
-  const c=myClub();
-  const fx=S.pre.fx;
-  const opp=S.clubs[fx.home===S.clubId?fx.away:fx.home];
-  const xi=S.pre.xi;
-  const f=FORMS[c.formation]||FORMS['4-3-3'];
-  const lim={gk:f[0],def:f[1],mid:f[2],fw:f[3]};
-  let h='<div class="panel center">';
-  h+='<span class="tag">'+(fx.type==='eu'?'🌍 Еврокубок':'🏟 Чемпионат')+' · тур '+Math.min(S.week,MAX_WEEK)+'</span>';
-  h+='<h2>'+esc(c.name)+' — '+esc(opp.name)+'</h2>';
-  h+='<p class="muted">Собери стартовый состав и нажми «Начать матч»</p></div>';
-  h+='<div class="panel"><b>Схема:</b> ';
-  for(const fm in FORMS) h+='<button class="'+(c.formation===fm?'primary':'')+'" onclick="preFormation(\''+fm+'\')">'+fm+'</button>';
-  h+='<button onclick="preAuto()">⚙ Авто-состав</button></div>';
-  h+='<h3>Основа ('+(xi.gk.length+xi.def.length+xi.mid.length+xi.fw.length)+'/11)</h3>';
-  const rows=[['gk','ВРТ',lim.gk],['def','ЗАЩ',lim.def],['mid','ПЗС',lim.mid],['fw','НАП',lim.fw]];
-  for(const r of rows){
-    h+='<p class="muted">'+r[1]+': '+xi[r[0]].length+' из '+r[2]+'</p>';
-    xi[r[0]].forEach((p)=>{
-      const idx=c.players.indexOf(p);
-      h+='<div class="player sel" onclick="preToggle('+idx+')"><span class="pos">'+r[1]+'</span><span class="ovr">'+p.ovr+'</span>';
-      h+='<span class="nm">'+avatarHTML(p)+esc(p.name)+'<small>нажми, чтобы убрать в запас</small></span>'+fitTag(p)+'</div>';
-    });
-  }
-  h+='<h3>Запас (нажми, чтобы поставить в основу)</h3>';
-  xi.bench.forEach((p)=>{
-    const idx=c.players.indexOf(p);
-    const k=bucketOf(p.pos);
-    const canAdd=xi[k].length<lim[k];
-    h+='<div class="player" onclick="preToggle('+idx+')"><span class="pos">'+p.pos+'</span><span class="ovr">'+p.ovr+'</span>';
-    h+='<span class="nm">'+avatarHTML(p)+esc(p.name)+(p.inj>0?'<small>🚑 травма — недоступен</small>':'<small>нажми, чтобы выпустить в основу</small>')+'</span>'+fitTag(p)+'</div>';
-  });
-  h+='<div class="center" style="margin-top:12px"><button class="primary" onclick="preStart()">▶ Начать матч</button></div>';
-  app.innerHTML=h;
-}
-
 /* ---------- Матч: поле и интерфейс ---------- */
 function pitchHTML(){
   const L=S.live;
@@ -1455,6 +1488,7 @@ function renderMatch(app){
     const rows=[['gk','ВРТ'],['def','ЗАЩ'],['mid','ПЗС'],['fw','НАП']];
     for(const r of rows){
       L.xiH[r[0]].forEach((p,i)=>{
+        if(!p) return;
         const sel=L.selOut&&L.selOut.pos===r[0]&&L.selOut.idx===i;
         h+='<div class="player '+(sel?'sel':'')+'" onclick="selOut(\'h\',\''+r[0]+'\','+i+')"><span class="pos">'+r[1]+'</span><span class="ovr">'+p.ovr+'</span><span class="nm">'+avatarHTML(p)+esc(p.name)+' #'+(p.num||'?')+'</span>'+fitTag(p)+'</div>';
       });
