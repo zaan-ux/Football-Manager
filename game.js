@@ -1,7 +1,7 @@
 'use strict';
 /* =========================================================
-   ФУТБОЛЬНЫЙ МЕНЕДЖЕР — логика игры и интерфейс
-   v2: слоты сохранений · ручной состав · реальные игроки
+   ФУТБОЛЬНЫЙ МЕНЕДЖЕР v3
+   Авто-матчи · слоты сохранений · ручной состав · новый дизайн
    ========================================================= */
 
 /* ---------- Утилиты ---------- */
@@ -19,6 +19,63 @@ const MAX_WEEK=38;
 const EURO_WEEKS=[10,16,22,28];
 const FORMS={'4-3-3':[1,4,3,3],'4-4-2':[1,4,4,2],'3-5-2':[1,3,5,2],'4-2-3-1':[1,4,5,1],'5-3-2':[1,5,3,2]};
 const SLOTS=3;
+const SPEEDS=[{ms:1100,l:'1x'},{ms:450,l:'2x'},{ms:150,l:'4x'}];
+
+/* ---------- Дизайн (внедряется сам, index.html не трогаем) ---------- */
+function injectStyles(){
+  if(document.getElementById('fm_style')) return;
+  const st=document.createElement('style'); st.id='fm_style';
+  st.textContent=`
+:root{--bg1:#072e1f;--bg2:#0f5132;--accent:#ffd23f;--accent2:#23d18b;--panel:rgba(255,255,255,.07);--line:rgba(255,255,255,.14);--txt:#f2f7f4;--dim:#9fb8aa;--bad:#ff6b6b;--good:#4cd964}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:linear-gradient(160deg,var(--bg1),var(--bg2) 70%,#0a3a26);color:var(--txt);font-family:'Segoe UI',system-ui,-apple-system,Arial,sans-serif}
+#app{max-width:520px;margin:0 auto;padding:10px 12px 30px}
+.center{text-align:center}
+.muted{color:var(--dim)}
+.startlogo{font-size:30px;font-weight:900;text-align:center;padding:26px 8px 6px;letter-spacing:1px;color:var(--accent);text-shadow:0 2px 12px rgba(0,0,0,.5)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;margin:10px 0}
+.panel.good{border-color:var(--good);background:rgba(76,217,100,.12)}
+h2,h3{margin:8px 0}
+.header{display:flex;flex-wrap:wrap;gap:6px;align-items:center;background:linear-gradient(135deg,#0b4029,#1a6b3c);border:1px solid var(--line);border-radius:16px;padding:12px;margin:8px 0 12px;box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.header b{font-size:18px;width:100%}
+.stat{font-size:12px;color:var(--dim);background:rgba(0,0,0,.25);padding:3px 8px;border-radius:20px}
+button{background:rgba(255,255,255,.1);color:var(--txt);border:1px solid var(--line);border-radius:22px;padding:8px 14px;font-size:14px;font-weight:600;cursor:pointer;transition:.15s;margin:3px 3px 3px 0}
+button:active{transform:scale(.96)}
+button.primary{background:linear-gradient(135deg,var(--accent),#ffb703);color:#1d1400;border-color:transparent;box-shadow:0 4px 12px rgba(255,210,63,.35)}
+button.danger{background:rgba(255,107,107,.15);border-color:rgba(255,107,107,.5);color:#ffb3b3}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding:4px 2px 8px}
+.tabs button{border-radius:18px;font-size:13px;white-space:nowrap;padding:7px 12px}
+.tabs button.on{background:var(--accent2);color:#04240f;border-color:transparent}
+.grid{display:grid;gap:8px}
+.g3{grid-template-columns:repeat(3,1fr)}
+@media(max-width:420px){.g3{grid-template-columns:repeat(2,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;cursor:pointer}
+.card.sel{border-color:var(--accent);background:rgba(255,210,63,.12);box-shadow:0 0 0 2px rgba(255,210,63,.3)}
+.card button{display:inline-block;margin:4px 4px 0 0;font-size:12px;padding:5px 10px}
+.player{display:flex;align-items:center;gap:8px;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin:6px 0}
+.player.sel{border-color:var(--accent)}
+.pos{background:var(--accent2);color:#04240f;font-weight:800;font-size:11px;border-radius:8px;padding:3px 7px;min-width:38px;text-align:center}
+.ovr{font-weight:900;font-size:16px;min-width:30px;text-align:center;color:var(--accent)}
+.ovr.good{color:var(--good)}.ovr.badc{color:var(--bad)}
+.nm{flex:1;font-size:14px;font-weight:600}
+.nm small{display:block;color:var(--dim);font-weight:400;font-size:11px;margin-top:2px}
+.tag{font-size:11px;font-weight:700}
+.score{font-size:44px;font-weight:900;letter-spacing:2px;color:#fff}
+.score span{display:block;font-size:13px;color:var(--dim);font-weight:400;letter-spacing:0}
+.events{max-height:340px;overflow-y:auto}
+.ev{padding:6px 8px;border-left:3px solid var(--line);margin:4px 0;font-size:13px}
+.ev.goal{border-color:var(--accent);background:rgba(255,210,63,.1);font-weight:700}
+.ev.red{border-color:var(--bad);background:rgba(255,107,107,.12)}
+.ev.info{color:var(--dim)}
+.ev .m{color:var(--dim);font-weight:700;margin-right:6px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{color:var(--dim);text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}
+td{padding:6px 4px;border-bottom:1px solid rgba(255,255,255,.06)}
+tr.myrow td{background:rgba(255,210,63,.12);font-weight:700}
+tr.euro4 td:first-child{color:var(--good);font-weight:800}
+`;
+  document.head.appendChild(st);
+}
 
 /* ---------- Игроки ---------- */
 function playerValue(ovr,age){
@@ -48,7 +105,6 @@ function genPlayers(league,rating){
   });
   return players;
 }
-// Реальный состав из data.js: {n, p, r}
 function realPlayers(list,rating){
   return list.map(t=>{
     const age=ri(19,33);
@@ -93,6 +149,7 @@ function roundRobin(ids){
 /* ---------- Состояние ---------- */
 let S=null;
 let startLeague=null, startTeam=-1, pendingSlot=-1;
+let autoTimer=null, autoOn=true, speedIdx=0;
 
 function newGame(clubId, clubsPre, slot){
   const clubs=clubsPre||buildWorld();
@@ -141,7 +198,6 @@ function pickXI(c){
   for(const k in byPos) byPos[k].sort((a,b)=>b.ovr-a.ovr);
   const used=new Set();
   const xi={gk:[],def:[],mid:[],fw:[]};
-  // 1) Ручной состав (в пределах лимитов схемы, травмированные пропускаются)
   if(Array.isArray(c.lineup)){
     const lim={gk:f[0],def:f[1],mid:f[2],fw:f[3]};
     for(const nm of c.lineup){
@@ -151,7 +207,6 @@ function pickXI(c){
       if(xi[k].length<lim[k]){ xi[k].push(p); used.add(p); }
     }
   }
-  // 2) Автодозаполнение лучшими свободными
   const take=(k,n)=>{
     const src=(byPos[k]||[]).filter(p=>!used.has(p));
     for(let i=0;i<n;i++){ if(src[i]){ xi[k].push(src[i]); used.add(src[i]); } }
@@ -382,6 +437,26 @@ function acceptOffer(i){
 }
 function rejectOffer(i){ if(S.offers[i]){ S.offers.splice(i,1); save(); render(); } }
 
+/* ---------- Матч: автоигра ---------- */
+function stopAuto(){ if(autoTimer){ clearTimeout(autoTimer); autoTimer=null; } }
+function scheduleAuto(){
+  stopAuto();
+  if(!S.live||!S.live.autoPlay||S.live.min>=90) return;
+  autoTimer=setTimeout(()=>{ autoTimer=null; if(S.live&&S.live.autoPlay) liveTick(10); }, SPEEDS[speedIdx].ms);
+}
+function toggleAuto(){
+  if(!S.live) return;
+  S.live.autoPlay=!S.live.autoPlay;
+  autoOn=S.live.autoPlay;
+  if(S.live.autoPlay) scheduleAuto(); else stopAuto();
+  render();
+}
+function cycleSpeed(){
+  speedIdx=(speedIdx+1)%SPEEDS.length;
+  if(S.live&&S.live.autoPlay) scheduleAuto();
+  render();
+}
+
 /* ---------- Матч пользователя (live) ---------- */
 function matchKey(fx){ return S.week+':'+fx.home+'-'+fx.away; }
 function userFixtures(){
@@ -404,9 +479,9 @@ function openLive(fx){
   const hc=S.clubs[fx.home], ac=S.clubs[fx.away];
   S.live={fx:fx, type:fx.type, home:fx.home, away:fx.away, min:0, hs:0, as:0, events:[],
     xiH:pickXI(hc), xiA:pickXI(ac), modsH:1, modsA:1, subsLeft:5, subMode:false, selOut:null,
-    yl:{h:{},a:{}}, key:matchKey(fx)};
+    yl:{h:{},a:{}}, key:matchKey(fx), autoPlay:autoOn};
   S.live.events.push({m:0, cls:'info', text:(S.live.type==='eu'?'🇪🇺 Еврокубок: ':'🏟 ')+hc.stadium+'. Свисток! '+hc.name+' — '+ac.name});
-  S.view='match'; render();
+  S.view='match'; render(); scheduleAuto();
 }
 const xiAll=(xi)=>[...xi.gk,...xi.def,...xi.mid,...xi.fw];
 function scorerPick(xi){
@@ -442,7 +517,7 @@ function liveTick(mins){
     if(S.live.min===80 && S.live.as>S.live.hs) aiSub('h');
     if(S.live.min===80 && S.live.hs>S.live.as) aiSub('a');
   }
-  if(S.live.min>=90) finishLive(); else render();
+  if(S.live.min>=90) finishLive(); else { render(); scheduleAuto(); }
 }
 function cardLive(side){
   const L=S.live;
@@ -528,6 +603,7 @@ function doSub(bIdx){
 function finishLive(){
   const L=S.live;
   if(!L) return;
+  stopAuto();
   const hc=S.clubs[L.home], ac=S.clubs[L.away];
   L.events.push({m:90,cls:'info',text:'🕯 Финальный свисток: '+L.hs+':'+L.as});
   applyResult(hc,ac,L.hs,L.as,L.type==='lg',true);
@@ -621,6 +697,7 @@ function save(){
   try{ localStorage.setItem(slotKey(S.slot),JSON.stringify(S)); }catch(e){}
 }
 function loadSlot(n){
+  stopAuto();
   const o=slotData(n);
   if(!o){ msg('Слот пуст.'); render(); return; }
   S=o; S.slot=n;
@@ -642,6 +719,7 @@ function manualSave(){
 }
 function toMenu(){
   if(S) save();
+  stopAuto();
   S=null; startLeague=null; startTeam=-1; pendingSlot=-1;
   render();
 }
@@ -942,13 +1020,15 @@ function renderMatch(app){
   const hc=S.clubs[L.home], ac=S.clubs[L.away];
   let h='<div class="panel center"><span class="tag">'+(L.type==='eu'?'🇪🇺 Еврокубок':'🏟 Чемпионат')+' · тур '+Math.min(S.week,MAX_WEEK)+'</span>';
   h+='<h2>'+esc(hc.name)+' — '+esc(ac.name)+'</h2>';
-  h+='<div class="score">'+L.hs+' : '+L.as+'<span>'+L.min+'-я минута</span></div></div>';
-  h+='<div class="panel"><b>Указания тренера:</b> ';
+  h+='<div class="score">'+L.hs+' : '+L.as+'<span>'+L.min+'-я минута · '+(L.autoPlay?'▶ идёт сам ('+SPEEDS[speedIdx].l+')':'⏸ пауза')+'</span></div></div>';
+  h+='<div class="panel"><b>Управление:</b> ';
+  h+='<button class="primary" onclick="toggleAuto()">'+(L.autoPlay?'⏸ Пауза':'▶ Автоигра')+'</button>';
+  h+='<button onclick="cycleSpeed()">⏩ Скорость '+SPEEDS[speedIdx].l+'</button>';
   h+='<button onclick="tactic(\'attack\')">⚽ Атаковать</button>';
-  h+='<button onclick="tactic(\'park\')">🛡 Сушить игру</button>';
-  h+='<button onclick="tactic(\'normal\')">⚖ Обычный план</button>';
-  h+='<button onclick="toggleSub()">'+(L.subMode?'✖ Закрыть замены':'🔁 Замены')+'</button>';
-  h+=' <span class="muted">Замен осталось: '+L.subsLeft+'</span></div>';
+  h+='<button onclick="tactic(\'park\')">🛡 Сушить</button>';
+  h+='<button onclick="tactic(\'normal\')">⚖ План</button>';
+  h+='<button onclick="toggleSub()">'+(L.subMode?'✖ Замены':'🔁 Замены')+'</button>';
+  h+=' <span class="muted">Замен: '+L.subsLeft+'</span></div>';
   if(L.subMode){
     h+='<div class="panel"><h3>Замены</h3>';
     if(!L.selOut) h+='<p class="muted">Сначала выбери игрока, которого заменишь (кликни по нему в списке основы).</p>';
@@ -970,11 +1050,10 @@ function renderMatch(app){
   h+='<div class="panel"><h3>События матча</h3><div class="events">';
   for(const e of L.events) h+='<div class="ev '+(e.cls||'')+'"><span class="m">'+e.m+'\''+'</span>'+esc(e.text)+'</div>';
   h+='</div></div>';
-  h+='<div class="center"><button class="primary" onclick="liveTick(10)">▶ Играть 10 минут</button>';
-  h+='<button class="primary" onclick="liveTick(90)">⏩ До конца матча</button></div>';
+  h+='<div class="center"><button class="primary" onclick="liveTick(90)">⏩ До конца матча</button></div>';
   app.innerHTML=h;
 }
 
 /* ---------- Запуск ---------- */
-function startApp(){ render(); }
+function startApp(){ injectStyles(); render(); }
 if(typeof document!=='undefined'&&typeof LEAGUES!=='undefined') startApp();
