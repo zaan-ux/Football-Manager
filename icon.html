@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Иконки</title>
+</head>
+<body style="background:#222;color:#fff;font-family:sans-serif;text-align:center;padding:20px">
+<h2>Иконки Football-Manager</h2>
+<p>Нажми кнопку — файл скачается в «Загрузки».</p>
+<button onclick="dl(192)" style="font-size:18px;padding:12px 20px">Скачать icon-192.png</button>
+<br><br>
+<button onclick="dl(512)" style="font-size:18px;padding:12px 20px">Скачать icon-512.png</button>
+<script>
+function draw(size){
+  var c=document.createElement('canvas');
+  c.width=c.height=size;
+  var x=c.getContext('2d');
+  var s=size/512;
+  x.fillStyle='#1b3e1b';
+  x.fillRect(0,0,size,size);
+  x.fillStyle='#fff';
+  x.fillRect(96*s,96*s,320*s,320*s);
+  x.fillStyle='#000';
+  x.beginPath();
+  x.arc(224*s,208*s,52*s,0,7);
+  x.fill();
+  x.beginPath();
+  x.moveTo(150*s,416*s);
+  x.lineTo(150*s,330*s);
+  x.quadraticCurveTo(224*s,270*s,298*s,330*s);
+  x.lineTo(298*s,416*s);
+  x.closePath();
+  x.fill();
+  x.beginPath();
+  x.moveTo(224*s,268*s);
+  x.lineTo(206*s,300*s);
+  x.lineTo(224*s,360*s);
+  x.lineTo(242*s,300*s);
+  x.closePath();
+  x.fill();
+  x.beginPath();
+  x.arc(392*s,352*s,62*s,0,7);
+  x.fill();
+  x.fillStyle='#fff';
+  x.beginPath();
+  x.arc(392*s,352*s,48*s,0,7);
+  x.fill();
+  x.fillStyle='#000';
+  x.beginPath();
+  x.arc(392*s,352*s,14*s,0,7);
+  x.fill();
+  return c;
+}
+function dl(n){
+  var a=document.createElement('a');
+  a.href=draw(n).toDataURL('image/png');
+  a.download='icon-'+n+'.png';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+</script>
+</body>
+</html>
