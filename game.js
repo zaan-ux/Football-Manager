@@ -1011,7 +1011,7 @@ function tabOverview(){
   h+='</div>';
   if(S.euro){
     let euInfo='Не участвует';
-    if(S.euro.stage==='group'&&S.euro.groups.some(g=>g.teams.includes(S.clubId))) euInfo='Группа · '+(S.euro.md+1)-й тур';
+     if(S.euro.stage==='group'&&S.euro.groups.some(g=>g.teams.includes(S.clubId))) euInfo='Группа · '+(S.euro.md+1)+'-й тур';
     else if(S.euro.stage==='playoff') euInfo=S.euro.round;
     else if(S.euro.winner===S.clubId) euInfo='🏆 Победитель!';
     h+='<p class="muted">🇪🇺 Еврокубок: '+euInfo+'</p>';
