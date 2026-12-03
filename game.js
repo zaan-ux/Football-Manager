@@ -1,8 +1,7 @@
 'use strict';
 /* =========================================================
-   ФУТБОЛЬНЫЙ МЕНЕДЖЕР v5
-   Аватарки на поле · Золотой мяч · Трофеи · Доверие владельца и фанатов
-   Новый дизайн: нижняя навигация, чистые панели
+   ФУТБОЛЬНЫЙ МЕНЕДЖЕР v5.1
+   Трансферные цены · бюджеты до 200 млн · доход по итогам сезона · усталость
    ========================================================= */
 
 /* ---------- Утилиты ---------- */
@@ -105,9 +104,10 @@ tr.euro4 td:first-child{color:var(--good);font-weight:800}
 }
 
 /* ---------- Игроки ---------- */
+/* Цены как на реальном трансферном рынке: звёзды стоят десятки и сотни миллионов */
 function playerValue(ovr,age){
-  const base=Math.pow(Math.max(ovr-40,1),3)/900;
-  const f=age<=23?1.35:(age<=29?1.0:(age<=32?0.7:0.45));
+  const base=Math.pow(Math.max(ovr-40,1),3)/800;
+  const f=age<=21?1.6:(age<=25?1.35:(age<=29?1.0:(age<=32?0.65:0.4)));
   return +(base*f).toFixed(1);
 }
 function genName(league){
@@ -119,7 +119,7 @@ function mkPlayer(name,pos,ovr,age){
   ovr=clamp(Math.round(ovr),55,93);
   const pot=Math.min(94,ovr+(age<23?ri(1,7):ri(0,2)));
   const value=playerValue(ovr,age);
-  return {name:name,pos:pos,age:age,ovr:ovr,pot:pot,inj:0,value:value,wage:+(0.1+value*0.004).toFixed(2),num:ri(1,99),goals:0};
+  return {name:name,pos:pos,age:age,ovr:ovr,pot:pot,inj:0,fit:100,value:value,wage:+(0.1+value*0.004).toFixed(2),num:ri(1,99),goals:0};
 }
 function genPlayers(league,rating){
   const plan=['ВРТ','ВРТ','ВРТ','ЗАЩ','ЗАЩ','ЗАЩ','ЗАЩ','ЗАЩ','ЗАЩ','ЗАЩ','ПЗС','ПЗС','ПЗС','ПЗС','ПЗС','ПЗС','ПЗС','ПЗС','НАП','НАП','НАП','НАП'];
@@ -144,12 +144,13 @@ function realPlayers(list,rating){
 }
 
 /* ---------- Мир ---------- */
+/* Бюджеты клубов: от 20 до 200 млн */
 function buildWorld(){
   const clubs=[]; let id=0;
   for(const L of LEAGUES){
     for(const t of L.teams){
       clubs.push({id:id, league:L.id, name:t.n, stadium:t.s, rating:t.r, formation:'4-3-3',
-        budget:Math.round((t.r-68)*20+(t.r>84?120:30)),
+        budget:clamp(Math.round((t.r-68)*15+20),20,200),
         players:t.players?realPlayers(t.players,t.r):genPlayers(L.id,t.r),
         lineup:null, morale:70, adUsed:false});
       id++;
@@ -198,7 +199,7 @@ function newGame(clubId, clubsPre, slot){
      mkt:{q:'',pos:'all',sort:'ovr',tab:'search'}};
   genFreeAgents();
   setupEuro();
-  addNews('Добро пожаловать в '+clubs[clubId].name+'! Бюджет: '+fmtM(clubs[clubId].budget)+'. Владелец и фанаты ждут результатов!');
+  addNews('Добро пожаловать в '+clubs[clubId].name+'! Бюджет: '+fmtM(clubs[clubId].budget)+'. Следи за усталостью игроков!');
   save();
 }
 
@@ -229,14 +230,16 @@ function groupSort(g){
       g.table[b].gf-g.table[a].gf || ratingOf(b)-ratingOf(a));
 }
 
-/* ---------- Состав ---------- */
+/* ---------- Состав и усталость ---------- */
 const bucketOf=(pos)=>pos==='ВРТ'?'gk':(pos==='ЗАЩ'?'def':(pos==='ПЗС'?'mid':'fw'));
+/* Эффективная сила с учётом усталости: свежий игрок играет на 100%, замученный — на ~72% */
+const effOvr=(p)=>p.ovr*(0.72+0.28*((p.fit==null?100:p.fit)/100));
 function pickXI(c){
   const f=FORMS[c.formation]||FORMS['4-3-3'];
   const fit=c.players.filter(p=>p.inj===0);
   const byPos={};
   for(const p of fit){ const k=bucketOf(p.pos); if(!byPos[k]) byPos[k]=[]; byPos[k].push(p); }
-  for(const k in byPos) byPos[k].sort((a,b)=>b.ovr-a.ovr);
+  for(const k in byPos) byPos[k].sort((a,b)=>effOvr(b)-effOvr(a));
   const used=new Set();
   const xi={gk:[],def:[],mid:[],fw:[]};
   if(Array.isArray(c.lineup)){
@@ -254,14 +257,27 @@ function pickXI(c){
   };
   take('gk',f[0]-xi.gk.length); take('def',f[1]-xi.def.length);
   take('mid',f[2]-xi.mid.length); take('fw',f[3]-xi.fw.length);
-  const rest=fit.filter(p=>!used.has(p)).sort((a,b)=>b.ovr-a.ovr);
+  const rest=fit.filter(p=>!used.has(p)).sort((a,b)=>effOvr(b)-effOvr(a));
   const fill=(k,need)=>{for(let i=0;i<need;i++){const p=rest.shift(); if(p){xi[k].push(p); used.add(p);}}};
   fill('gk',f[0]-xi.gk.length); fill('def',f[1]-xi.def.length);
   fill('mid',f[2]-xi.mid.length); fill('fw',f[3]-xi.fw.length);
   const bench=fit.filter(p=>!used.has(p));
   return {gk:xi.gk,def:xi.def,mid:xi.mid,fw:xi.fw,bench:bench};
 }
-const avgF=(a)=>a.length?sum(a,p=>p.ovr)/a.length:60;
+/* Усталость: вышедшие на поле теряют силы, запасные восстанавливаются */
+function fatigueMatch(xi,bench){
+  for(const k of ['gk','def','mid','fw']){
+    for(const p of xi[k]){
+      p.fit=clamp((p.fit==null?100:p.fit)-ri(14,22),15,100);
+      if(p.fit<40 && chance(0.10)) p.inj=Math.max(p.inj,ri(1,2));
+    }
+  }
+  for(const p of (bench||[])) p.fit=clamp((p.fit==null?100:p.fit)+12,0,100);
+}
+function recoverAll(){
+  for(const c of S.clubs){ for(const p of c.players) p.fit=clamp((p.fit==null?100:p.fit)+6,0,100); }
+}
+const avgF=(a)=>a.length?sum(a,effOvr)/a.length:60;
 function strengthOf(xi){
   const gk=avgF(xi.gk), defn=avgF(xi.def), mid=avgF(xi.mid), fw=avgF(xi.fw);
   return {att:fw*0.55+mid*0.45, def:gk*0.45+defn*0.55};
@@ -306,8 +322,7 @@ function applyResult(hc,ac,gh,ga,isLeague,live){
     distributeGoals(hc,gh); distributeGoals(ac,ga);
     for(const c of [hc,ac]){
       const xi=pickXI(c);
-      const all=[...xi.gk,...xi.def,...xi.mid,...xi.fw];
-      for(const p of all){ if(chance(0.02)) p.inj=ri(1,4); }
+      fatigueMatch(xi,xi.bench);
     }
   }
 }
@@ -329,7 +344,7 @@ function userRes(hid,aid,gh,ga){
   return my>op?1:(my<op?-1:0);
 }
 
-/* ---------- Еврокубок: группы и плей-офф ---------- */
+/* ---------- Еврокубок ---------- */
 function setupEuro(){
   let cand=[];
   for(const L of LEAGUES){ const ids=tableSort(L.id); cand.push(...ids.slice(0,3)); }
@@ -369,7 +384,7 @@ function euroResult(g,h,a,gh,ga){
   const th=g.table[h], ta=g.table[a];
   th.gf+=gh; th.ga+=ga; ta.gf+=ga; ta.ga+=gh;
   if(gh>ga){th.pts+=3;th.w++;ta.l++;} else if(gh<ga){ta.pts+=3;ta.w++;th.l++;} else {th.pts++;ta.pts++;th.d++;ta.d++;}
-  addNews('🇪🇺 '+g.name+': '+S.clubs[h].name+' — '+S.clubs[a].name+' '+gh+':'+ga+'.');
+  addNews('🌍 '+g.name+': '+S.clubs[h].name+' — '+S.clubs[a].name+' '+gh+':'+ga+'.');
 }
 function playoffResult(h,a,gh,ga){
   const P=S.euro.playoffs;
@@ -380,7 +395,7 @@ function playoffResult(h,a,gh,ga){
   else if(ga>gh) winner=a;
   else winner=(ratingOf(h)+Math.random()*7>ratingOf(a)+Math.random()*7)?h:a;
   P.winners.push(winner); P.ties.splice(ti,1);
-  addNews('🇪🇺 Плей-офф: '+S.clubs[h].name+' — '+S.clubs[a].name+' '+gh+':'+ga+(gh===ga?', пенальти: '+S.clubs[winner].name:'')+'.');
+  addNews('🌍 Плей-офф: '+S.clubs[h].name+' — '+S.clubs[a].name+' '+gh+':'+ga+(gh===ga?', пенальти: '+S.clubs[winner].name:'')+'.');
 }
 function applyEuroMatch(h,a,gh,ga){
   if(!S.euro) return;
@@ -416,7 +431,7 @@ function euroWeek(){
       for(let i=0;i<q.length;i+=2) ties.push([q[i],q[i+1]]);
       S.euro.playoffs={ties:ties, winners:[]};
       S.euro.stage='playoff'; S.euro.round='1/4 финала';
-      addNews('🇪🇺 Групповой этап завершён. Стартует плей-офф!');
+      addNews('🌍 Групповой этап завершён. Стартует плей-офф!');
     }
   } else if(S.euro.stage==='playoff'){
     for(const t of S.euro.playoffs.ties.slice()){
@@ -461,6 +476,7 @@ function weeklyTick(){
     c.adUsed=false;
     for(const p of c.players) if(p.inj>0) p.inj--;
   }
+  recoverAll();
   aiTransfers();
   genOffers();
   if(chance(0.35)){
@@ -495,7 +511,7 @@ function genFreeAgents(){
     const ovr=ri(62,80), age=ri(19,33);
     const v=playerValue(ovr,age);
     S.freeAgents.push({name:genName(pick(['eng','esp','ita','ger','fra'])),pos:pick(['ВРТ','ЗАЩ','ПЗС','ПЗС','НАП']),
-      age:age,ovr:ovr,pot:Math.min(94,ovr+ri(0,4)),inj:0,value:v,wage:+(0.1+v*0.004).toFixed(2),num:ri(1,99),goals:0});
+      age:age,ovr:ovr,pot:Math.min(94,ovr+ri(0,4)),inj:0,fit:100,value:v,wage:+(0.1+v*0.004).toFixed(2),num:ri(1,99),goals:0});
   }
 }
 function genOffers(){
@@ -552,6 +568,7 @@ function buyM(i){
   c.budget=+(c.budget-cost).toFixed(1);
   if(entry.free){ const i2=S.freeAgents.indexOf(entry.player); if(i2>=0) S.freeAgents.splice(i2,1); }
   else { const i2=entry.club.players.indexOf(entry.player); if(i2>=0) entry.club.players.splice(i2,1); }
+  entry.player.fit=100;
   c.players.push(entry.player);
   addNews('✅ '+c.name+' подписал '+entry.player.name+' ('+entry.player.pos+', рейтинг '+entry.player.ovr+') за '+fmtM(cost)+'.');
   S.marketCache=null;
@@ -649,7 +666,7 @@ function openLive(fx){
   S.live={fx:fx, type:fx.type, home:fx.home, away:fx.away, min:0, hs:0, as:0, events:[],
     xiH:pickXI(hc), xiA:pickXI(ac), modsH:1, modsA:1, subsLeft:5, subMode:false, selOut:null,
     yl:{h:{},a:{}}, key:matchKey(fx), autoPlay:autoOn, viewT:'field'};
-  S.live.events.push({m:0, cls:'info', text:(S.live.type==='eu'?'🇪🇺 Еврокубок: ':'🏟 ')+hc.stadium+'. Свисток! '+hc.name+' — '+ac.name});
+  S.live.events.push({m:0, cls:'info', text:(S.live.type==='eu'?'🌍 Еврокубок: ':'🏟 ')+hc.stadium+'. Свисток! '+hc.name+' — '+ac.name});
   S.view='match'; render(); scheduleAuto();
 }
 const xiAll=(xi)=>[...xi.gk,...xi.def,...xi.mid,...xi.fw];
@@ -776,6 +793,9 @@ function finishLive(){
   stopAuto();
   const hc=S.clubs[L.home], ac=S.clubs[L.away];
   L.events.push({m:90,cls:'info',text:'🕯 Финальный свисток: '+L.hs+':'+L.as});
+  /* Усталость: кто играл — теряет силы, скамейка отдыхает */
+  fatigueMatch(L.xiH,L.xiH.bench);
+  fatigueMatch(L.xiA,L.xiA.bench);
   applyResult(hc,ac,L.hs,L.as,L.type==='lg',true);
   S.history.push({w:S.week,type:L.type,h:L.home,a:L.away,gh:L.hs,ga:L.as});
   S.weekPlayed.push(L.key);
@@ -820,6 +840,28 @@ function finishWeek(){
 function endSeason(){
   const champ=tableSort(myLeague())[0];
   const champName=S.clubs[champ].name;
+  /* Доход сезона: место в лиге + бонусы Еврокубка */
+  const euroIncome={};
+  if(S.euro){
+    for(const g of S.euro.groups){ for(const id of g.teams) euroIncome[id]=(euroIncome[id]||0)+20; }
+    for(const r of S.euro.history){
+      for(const nm of r.winners){
+        const cc=S.clubs.find(x=>x.name===nm);
+        if(cc) euroIncome[cc.id]=(euroIncome[cc.id]||0)+25;
+      }
+    }
+    if(S.euro.winner!=null) euroIncome[S.euro.winner]=(euroIncome[S.euro.winner]||0)+60;
+  }
+  let myIncome=0;
+  for(const L of LEAGUES){
+    const order=tableSort(L.id);
+    order.forEach((id,i)=>{
+      const prize=25+(order.length-i)*6;
+      const eu=euroIncome[id]||0;
+      S.clubs[id].budget=+(S.clubs[id].budget+prize+eu).toFixed(1);
+      if(id===S.clubId) myIncome=prize+eu;
+    });
+  }
   if(S.euro&&S.euro.winner!=null){
     const euName=S.clubs[S.euro.winner].name;
     addNews('🏆 Обладатель Еврокубка: '+euName+'.');
@@ -844,24 +886,19 @@ function endSeason(){
   const pos=ids.indexOf(S.clubId)+1;
   if(pos>Math.ceil(ids.length*0.7)){ S.trust.owner=clamp(S.trust.owner-10,0,100); S.trust.fans=clamp(S.trust.fans-8,0,100); }
   else if(pos<=4 && champ!==S.clubId){ S.trust.owner=clamp(S.trust.owner+5,0,100); S.trust.fans=clamp(S.trust.fans+5,0,100); }
+  addNews('💵 Доход за сезон: '+fmtM(myIncome)+' (место '+pos+' в лиге'+((euroIncome[S.clubId]||0)>0?'+ Еврокубок':'')+').');
   for(const c of S.clubs){
-    ids.forEach((id,i)=>{});
-    c.budget=+(c.budget+10).toFixed(1);
     for(const p of c.players){
       p.age++;
       if(p.age<24){ if(chance(0.65)) p.ovr=clamp(p.ovr+ri(1,3),55,94); }
       else if(p.age>=31){ if(chance(0.6)) p.ovr=clamp(p.ovr-ri(1,2),55,94); }
-      p.goals=0;
+      p.goals=0; p.fit=100;
       p.value=playerValue(p.ovr,p.age);
       p.wage=+(0.1+p.value*0.004).toFixed(2);
     }
     c.morale=70;
     c.adUsed=false;
     if(c.lineup) c.lineup=c.lineup.filter(nm=>c.players.some(p=>p.name===nm));
-  }
-  for(const L of LEAGUES){
-    const order=tableSort(L.id);
-    order.forEach((id,i)=>{ S.clubs[id].budget=+(S.clubs[id].budget+(order.length-i)*4).toFixed(1); });
   }
   if(S.trust.owner<=0){ S.sacked=true; S.view='fired'; save(); return; }
   S.season++; S.week=1; S.weekPlayed=[];
@@ -910,7 +947,12 @@ function loadSlot(n){
   if(!S.trophies) S.trophies=[];
   if(S.sacked==null) S.sacked=false;
   S.sqTab='lineup'; S.tbTab='table';
-  for(const c of S.clubs){ for(const p of c.players){ if(p.goals==null) p.goals=0; } }
+  for(const c of S.clubs){
+    for(const p of c.players){
+      if(p.goals==null) p.goals=0;
+      if(p.fit==null) p.fit=100;
+    }
+  }
   if(S.live){ S.live=null; S.view='hub'; }
   if(S.view==='fired') S.view='hub';
   if(S.view==='start') S.view='hub';
@@ -919,7 +961,7 @@ function loadSlot(n){
     if(!S.euro||!S.euro.groups||!S.euro.stage) setupEuro();
   }catch(e){
     setupEuro();
-    S.msg='🇪🇺 Еврокубок перерисован под новую систему групп.';
+    S.msg='🌍 Еврокубок перерисован под новую систему групп.';
   }
   if(S.sacked) S.view='fired';
   render();
@@ -995,6 +1037,13 @@ function avatarSVG(p,opp){
 function avatarHTML(p,cls){
   return '<span class="av '+(cls||'')+'">'+avatarSVG(p,false)+'</span>';
 }
+function fitTag(p){
+  const f=(p.fit==null?100:p.fit);
+  if(f>=85) return '';
+  const col=f>=60?'var(--accent)':'var(--bad)';
+  const warn=f<40?' ⚠':'';
+  return '<span class="tag" style="color:'+col+'">🔋 '+f+'%'+warn+'</span>';
+}
 
 /* ---------- Ручной состав ---------- */
 function addLineup(idx){
@@ -1011,6 +1060,7 @@ function addLineup(idx){
   const manualCount=xi[k].filter(x=>(c.lineup||[]).includes(x.name)).length;
   if(manualCount>=lim[k]){ msg('⛔ Место в схеме '+c.formation+' для позиции уже занято.'); render(); return; }
   c.lineup.push(p.name);
+  if((p.fit||100)<40) msg('⚠ '+p.name+' сильно устал ('+p.fit+'%) — будет играть хуже. Лучше дать отдохнуть.');
   save(); render();
 }
 function rmLineup(name){
@@ -1022,7 +1072,7 @@ function rmLineup(name){
 }
 function clearLineup(){
   myClub().lineup=null;
-  msg('Состав сброшен: игра подбирает лучшую основу автоматически.');
+  msg('Состав сброшен: игра подбирает самую свежую основу автоматически.');
   save(); render();
 }
 
@@ -1052,7 +1102,7 @@ function slotCard(n){
 }
 function renderStart(app){
   let h='<div class="startlogo">⚽ ФУТБОЛЬНЫЙ МЕНЕДЖЕР</div>';
-  h+='<div class="center muted">Топ-5 лиг · 96 клубов · Еврокубок · Золотой мяч · доверие владельца</div>';
+  h+='<div class="center muted">Топ-5 лиг · реальные цены · усталость · Еврокубок · Золотой мяч</div>';
   if(startMsg) h+='<div class="panel good">'+esc(startMsg)+'</div>';
   h+='<div class="panel"><h2>Сохранения</h2><div class="grid g3">';
   for(let i=1;i<=SLOTS;i++) h+=slotCard(i);
@@ -1082,7 +1132,7 @@ function renderFired(app){
   h+='<p class="muted">Доверие владельца упало до нуля. Такое случается, когда результаты не радуют. Но карьера не закончена — трофеи остаются в истории.</p>';
   if(S&&S.trophies&&S.trophies.length){
     h+='<h3>Ваши трофеи</h3>';
-    for(const t of S.trophies) h+='<div class="trophy"><span class="ic">'+(t.type==='champion'?'🏆':(t.type==='euro'?'🇪🇺':'🥇'))+'</span><span>Сезон '+t.season+' — '+esc(t.text)+'</span></div>';
+    for(const t of S.trophies) h+='<div class="trophy"><span class="ic">'+(t.type==='champion'?'🏆':(t.type==='euro'?'🌍':'🥇'))+'</span><span>Сезон '+t.season+' — '+esc(t.text)+'</span></div>';
   }
   h+='<div style="margin-top:16px">';
   h+='<button class="primary" onclick="resetSave()">🔄 Начать заново (слот '+S.slot+')</button>';
@@ -1136,10 +1186,12 @@ function tabOverview(){
   const c=myClub();
   const ids=tableSort(myLeague());
   const pos=ids.indexOf(S.clubId)+1;
+  const tired=c.players.filter(p=>p.inj===0&&(p.fit||100)<55);
   let h='<h3>Положение в лиге: '+pos+'-е место</h3>';
   h+=trustBar('💼 Доверие владельца',S.trust.owner,S.trust.owner>50?'var(--good)':(S.trust.owner>20?'var(--accent)':'var(--bad)'));
   h+=trustBar('👥 Доверие фанатов',S.trust.fans,S.trust.fans>50?'var(--good)':(S.trust.fans>20?'var(--accent)':'var(--bad)'));
   if(S.trust.owner<25) h+='<p class="muted">⚠ Владелец недоволен: при доверии 0% вас уволят. Пора побеждать.</p>';
+  if(tired.length) h+='<p class="muted">🔋 Устали: '+tired.map(p=>esc(p.name)).join(', ')+'. Дай им отдых — сила падает.</p>';
   const fx=userFixtures()[0];
   if(fx){
     const opp=S.clubs[fx.home===S.clubId?fx.away:fx.home];
@@ -1174,7 +1226,7 @@ function tabSquad(){
   const c=myClub();
   let h='<div class="seg"><button class="'+(S.sqTab==='lineup'?'on':'')+'" onclick="setSqTab(\'lineup\')">👥 Состав</button><button class="'+(S.sqTab==='tactics'?'on':'')+'" onclick="setSqTab(\'tactics\')">📋 Тактика</button></div>';
   if(S.sqTab==='tactics') return h+tabTactics();
-  h+='<p class="muted">Игроков: '+c.players.length+' из 30 · мин. 16. Травмы заживают со временем.</p>';
+  h+='<p class="muted">Игроков: '+c.players.length+' из 30 · мин. 16. 🔋 — свежесть: играет до 100%, ниже 55% сила падает.</p>';
   const groups=[['ВРТ','Вратари'],['ЗАЩ','Защитники'],['ПЗС','Полузащитники'],['НАП','Нападающие']];
   for(const g of groups){
     const list=c.players.filter(p=>p.pos===g[0]).sort((a,b)=>b.ovr-a.ovr);
@@ -1184,6 +1236,7 @@ function tabSquad(){
       h+='<div class="player"><span class="pos">'+p.pos+'</span><span class="ovr '+ (p.ovr>=85?'good':(p.ovr<65?'badc':'')) +'">'+p.ovr+'</span>';
       h+='<span class="nm">'+avatarHTML(p)+esc(p.name)+'<small>#'+(p.num||'?')+' · '+p.age+' лет · голы '+(p.goals||0)+' · цена '+fmtM(p.value)+'</small></span>';
       if(p.inj>0) h+='<span class="tag" style="color:var(--bad)">🚑 '+p.inj+' нед.</span>';
+      else h+=fitTag(p);
       if(windowsOpen()) h+='<button onclick="sellPlayer('+idx+')">Продать</button>';
       h+='</div>';
     });
@@ -1192,7 +1245,7 @@ function tabSquad(){
 }
 function tabTactics(){
   const c=myClub();
-  let h='<p>Схема задаёт число мест в основе. Состав собираешь вручную: добавляй игроков из запаса, убирай лишних. Если мест не хватает — игра достроит состав лучшими по рейтингу.</p>';
+  let h='<p>Схема задаёт число мест в основе. Авто-подбор ставит самых свежих игроков — усталые звёзды сами уходят в запас. Ручной состав: добавляй игроков, но следи за 🔋 — замученный игрок играет заметно хуже и чаще травмируется.</p>';
   for(const f in FORMS) h+='<button class="'+(c.formation===f?'primary':'')+'" onclick="setFormation(\''+f+'\')">'+f+'</button>';
   h+='<button onclick="clearLineup()">⚙ Авто-состав</button>';
   const xi=pickXI(c);
@@ -1206,7 +1259,7 @@ function tabTactics(){
       const manual=c.lineup&&c.lineup.includes(p.name);
       const idx=c.players.indexOf(p);
       h+='<div class="player"><span class="pos">'+r[1]+'</span><span class="ovr">'+p.ovr+'</span>';
-      h+='<span class="nm">'+avatarHTML(p)+esc(p.name)+(manual?' <span class="tag" style="color:var(--accent)">твой выбор</span>':' <span class="muted">авто</span>')+'</span>';
+      h+='<span class="nm">'+avatarHTML(p)+esc(p.name)+(manual?' <span class="tag" style="color:var(--accent)">твой выбор</span>':' <span class="muted">авто</span>')+fitTag(p)+'</span>';
       h+='<button onclick="rmLineup(\''+p.name.replace(/'/g,"\\'")+'\')">✖</button>';
       h+='<button onclick="addLineup('+idx+')">↺</button>';
       h+='</div>';
@@ -1216,7 +1269,7 @@ function tabTactics(){
   xi.bench.forEach((p)=>{
     const idx=c.players.indexOf(p);
     h+='<div class="player"><span class="pos">'+p.pos+'</span><span class="ovr">'+p.ovr+'</span>';
-    h+='<span class="nm">'+avatarHTML(p)+esc(p.name)+'<small>'+p.age+' лет'+(p.inj?' · 🚑 травма':'')+'</small></span>';
+    h+='<span class="nm">'+avatarHTML(p)+esc(p.name)+'<small>'+p.age+' лет'+(p.inj?' · 🚑 травма':'')+'</small></span>'+fitTag(p);
     h+=(p.inj?'':'<button class="primary" onclick="addLineup('+idx+')">＋ В основу</button>');
     h+='</div>';
   });
@@ -1237,7 +1290,7 @@ function tabTable(lid){
     const cls=(id===S.clubId?' class="myrow"':(i<3?' class="euro4"':''));
     h+='<tr'+cls+'><td>'+(i+1)+'</td><td>'+esc(S.clubs[id].name)+'</td><td>'+(t.w+t.d+t.l)+'</td><td>'+t.w+'</td><td>'+t.d+'</td><td>'+t.l+'</td><td>'+t.gf+'</td><td>'+t.ga+'</td><td><b>'+t.pts+'</b></td></tr>';
   });
-  h+='</table><p class="muted">Топ-3 лиги (+ лучший 4-й) играют групповой этап Еврокубка.</p>';
+  h+='</table><p class="muted">Топ-3 лиги (+ лучший 4-й) играют групповой этап Еврокубка. В конце сезона — призовые за место.</p>';
   return h;
 }
 function tabCalendar(){
@@ -1344,7 +1397,7 @@ function tabTrophies(){
   const balls=S.trophies.filter(t=>t.type==='ball');
   if(balls.length){
     h+='<h3>🥇 Золотой мяч по сезонам</h3>';
-    for(const b of balls) h+='<div class="trophy"><span class="ic">🥇</span><span><b>'+esc(b.player)+'</b> ('+esc(S.clubs[b.club].name+')')+'<br><span class="muted">Сезон '+b.season+' · '+b.goals+' голов</span></span></div>';
+    for(const b of balls) h+='<div class="trophy"><span class="ic">🥇</span><span><b>'+esc(b.player)+'</b> ('+esc(S.clubs[b.club].name)+')<br><span class="muted">Сезон '+b.season+' · '+b.goals+' голов</span></span></div>';
   }
   h+='<h3>⚽ Лучшие бомбардиры сезона '+S.season+'</h3>';
   const scorers=[];
@@ -1395,12 +1448,12 @@ function renderMatch(app){
     for(const r of rows){
       L.xiH[r[0]].forEach((p,i)=>{
         const sel=L.selOut&&L.selOut.pos===r[0]&&L.selOut.idx===i;
-        h+='<div class="player '+(sel?'sel':'')+'" onclick="selOut(\'h\',\''+r[0]+'\','+i+')"><span class="pos">'+r[1]+'</span><span class="ovr">'+p.ovr+'</span><span class="nm">'+avatarHTML(p)+esc(p.name)+' #'+(p.num||'?')+'</span></div>';
+        h+='<div class="player '+(sel?'sel':'')+'" onclick="selOut(\'h\',\''+r[0]+'\','+i+')"><span class="pos">'+r[1]+'</span><span class="ovr">'+p.ovr+'</span><span class="nm">'+avatarHTML(p)+esc(p.name)+' #'+(p.num||'?')+'</span>'+fitTag(p)+'</div>';
       });
     }
     h+='<h3>Запас</h3>';
     L.xiH.bench.forEach((p,i)=>{
-      h+='<div class="player" onclick="doSub('+i+')"><span class="pos">'+p.pos+'</span><span class="ovr">'+p.ovr+'</span><span class="nm">'+avatarHTML(p)+esc(p.name)+'<small>нажми, чтобы выпустить</small></span></div>';
+      h+='<div class="player" onclick="doSub('+i+')"><span class="pos">'+p.pos+'</span><span class="ovr">'+p.ovr+'</span><span class="nm">'+avatarHTML(p)+esc(p.name)+'<small>нажми, чтобы выпустить</small></span>'+fitTag(p)+'</div>';
     });
     h+='</div>';
   } else {
