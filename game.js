@@ -768,4 +768,213 @@ function renderHub(app){
   h+='<span class="stat">Тур <b>'+Math.min(S.week,MAX_WEEK)+'</b></span>';
   h+='<span class="stat">Бюджет: <b>'+fmtM(c.budget)+'</b></span>';
   h+='<span class="stat">Мораль: <b>'+c.morale+'</b></span>';
-  h+='<span class="stat">Далее: <b>'+nextFixture
+  h+='<span class="stat">Далее: <b>'+nextFixtureText()+'</b></span>';
+  h+='<span style="margin-left:auto"><button class="primary" onclick="startWeek()">▶ Играть тур</button>';
+  h+='<button onclick="manualSave()">💾 Сохранить</button>';
+  h+='<button onclick="toMenu()">🏠 Меню</button></span></div>';
+  const tabs=[['ov','Обзор'],['sq','Состав'],['tc','Тактика'],['tbl','Таблица'],['cal','Календарь'],['tr','Трансферы'],['eu','Еврокубок']];
+  h+='<div class="tabs">';
+  for(const t of tabs) h+='<button class="'+(S.tab===t[0]?'on':'')+'" onclick="setTab(\''+t[0]+'\')">'+t[1]+'</button>';
+  h+='</div><div class="panel">';
+  if(S.tab==='ov') h+=tabOverview();
+  else if(S.tab==='sq') h+=tabSquad();
+  else if(S.tab==='tc') h+=tabTactics();
+  else if(S.tab==='tbl') h+=tabTable(myLeague());
+  else if(S.tab==='cal') h+=tabCalendar();
+  else if(S.tab==='tr') h+=tabTransfers();
+  else h+=tabEuro();
+  h+='</div>';
+  h+='<div class="center"><button class="danger" onclick="resetSave()">🗑 Начать карьеру заново (слот '+S.slot+')</button></div>';
+  app.innerHTML=h;
+}
+function tabOverview(){
+  const c=myClub();
+  const ids=tableSort(myLeague());
+  const pos=ids.indexOf(S.clubId)+1;
+  const top=c.players.slice().sort((a,b)=>b.ovr-a.ovr).slice(0,5);
+  let h='<h3>Положение в лиге: '+pos+'-е место</h3>';
+  h+='<p class="muted">Схема: '+c.formation+' · Игроков: '+c.players.length+' · Зарплаты: '+fmtM(wageTotal(c)*0.6)+' в неделю</p>';
+  if(S.euro){
+    let euInfo='Не участвует';
+    if(S.euro.ties.some(t=>t[0]===S.clubId||t[1]===S.clubId)) euInfo='Играет в '+S.euro.round;
+    else if(S.euro.winner===S.clubId) euInfo='🏆 Победитель!';
+    else if(S.euro.winners.includes(S.clubId)) euInfo='Прошёл '+S.euro.round;
+    h+='<p class="muted">🇪🇺 Еврокубок: '+euInfo+'</p>';
+  }
+  h+='<h3>Лидеры команды</h3>';
+  for(const p of top) h+='<div class="player"><span class="pos">'+p.pos+'</span><span class="ovr">'+p.ovr+'</span><span class="nm">'+esc(p.name)+'<small>'+p.age+' лет · цена '+fmtM(p.value)+(p.inj?' · 🚑 '+p.inj+' нед.':'')+'</small></span></div>';
+  h+='<h3>Новости</h3>';
+  for(const n of S.news.slice(0,7)) h+='<div class="ev"><span class="m">С'+n.s+'·Т'+n.w+'</span>'+esc(n.text)+'</div>';
+  return h;
+}
+function tabSquad(){
+  const c=myClub();
+  let h='<p class="muted">Игроков: '+c.players.length+' из 30 · мин. 16. Травмы заживают со временем.</p>';
+  const groups=[['ВРТ','Вратари'],['ЗАЩ','Защитники'],['ПЗС','Полузащитники'],['НАП','Нападающие']];
+  for(const g of groups){
+    const list=c.players.filter(p=>p.pos===g[0]).sort((a,b)=>b.ovr-a.ovr);
+    h+='<h3>'+g[1]+'</h3>';
+    list.forEach((p)=>{
+      const idx=c.players.indexOf(p);
+      h+='<div class="player"><span class="pos">'+p.pos+'</span><span class="ovr '+ (p.ovr>=85?'good':(p.ovr<65?'badc':'')) +'">'+p.ovr+'</span>';
+      h+='<span class="nm">'+esc(p.name)+'<small>'+p.age+' лет · потенциал '+p.pot+' · цена '+fmtM(p.value)+' · зарплата '+fmtM(p.wage)+'/нед</small></span>';
+      if(p.inj>0) h+='<span class="tag" style="color:var(--bad)">🚑 '+p.inj+' нед.</span>';
+      if(windowsOpen()) h+='<button onclick="sellPlayer('+idx+')">Продать</button>';
+      h+='</div>';
+    });
+  }
+  return h;
+}
+function tabTactics(){
+  const c=myClub();
+  let h='<p>Схема задаёт число мест в основе. Состав собираешь вручную: добавляй игроков из запаса, убирай лишних. Если мест не хватает — игра достроит состав лучшими по рейтингу.</p>';
+  for(const f in FORMS) h+='<button class="'+(c.formation===f?'primary':'')+'" onclick="setFormation(\''+f+'\')">'+f+'</button>';
+  h+='<button onclick="clearLineup()">⚙ Авто-состав</button>';
+  const xi=pickXI(c);
+  const f=FORMS[c.formation]||FORMS['4-3-3'];
+  const lim={gk:f[0],def:f[1],mid:f[2],fw:f[3]};
+  h+='<h3>Текущий состав ('+c.formation+')</h3>';
+  const rows=[['gk','ВРТ'],['def','ЗАЩ'],['mid','ПЗС'],['fw','НАП']];
+  for(const r of rows){
+    h+='<p class="muted">'+r[1]+': занято '+xi[r[0]].length+' из '+lim[r[0]]+'</p>';
+    xi[r[0]].forEach((p)=>{
+      const manual=c.lineup&&c.lineup.includes(p.name);
+      const idx=c.players.indexOf(p);
+      h+='<div class="player"><span class="pos">'+r[1]+'</span><span class="ovr">'+p.ovr+'</span>';
+      h+='<span class="nm">'+esc(p.name)+(manual?' <span class="tag" style="color:var(--accent)">твой выбор</span>':' <span class="muted">авто</span>')+'</span>';
+      h+='<button onclick="rmLineup(\''+p.name.replace(/'/g,"\\'")+'\')">✖</button>';
+      h+='<button onclick="addLineup('+idx+')">↺</button>';
+      h+='</div>';
+    });
+  }
+  h+='<h3>Запас (нажми, чтобы поставить в основу)</h3>';
+  xi.bench.forEach((p)=>{
+    const idx=c.players.indexOf(p);
+    h+='<div class="player"><span class="pos">'+p.pos+'</span><span class="ovr '+ (p.ovr>=85?'good':'') +'">'+p.ovr+'</span>';
+    h+='<span class="nm">'+esc(p.name)+'<small>'+p.age+' лет'+(p.inj?' · 🚑 травма':'')+'</small></span>';
+    h+=(p.inj?'':'<button class="primary" onclick="addLineup('+idx+')">＋ В основу</button>');
+    h+='</div>';
+  });
+  return h;
+}
+function tabTable(lid){
+  const ids=tableSort(lid);
+  const L=LEAGUES.find(x=>x.id===lid);
+  let h='<h3>'+L.short+' — сезон '+S.season+'</h3>';
+  h+='<table><tr><th>#</th><th>Клуб</th><th>И</th><th>В</th><th>Н</th><th>П</th><th>ГЗ</th><th>ГП</th><th>О</th></tr>';
+  ids.forEach((id,i)=>{
+    const t=S.table[lid][id];
+    const cls=(id===S.clubId?' class="myrow"':(i<3?' class="euro4"':''));
+    h+='<tr'+cls+'><td>'+(i+1)+'</td><td>'+esc(S.clubs[id].name)+'</td><td>'+(t.w+t.d+t.l)+'</td><td>'+t.w+'</td><td>'+t.d+'</td><td>'+t.l+'</td><td>'+t.gf+'</td><td>'+t.ga+'</td><td><b>'+t.pts+'</b></td></tr>';
+  });
+  h+='</table><p class="muted">Топ-3 лиги (+ лучший 4-й) попадают в Еврокубок.</p>';
+  return h;
+}
+function tabCalendar(){
+  let h='<h3>Календарь и результаты</h3><table><tr><th>Тур</th><th></th><th>Матч</th><th>Счёт</th></tr>';
+  for(let w=1;w<=MAX_WEEK;w++){
+    const rd=S.schedules[myLeague()][w-1];
+    if(rd){
+      for(const m of rd){
+        if(m[0]!==S.clubId&&m[1]!==S.clubId) continue;
+        const done=S.history.find(x=>x.w===w&&x.type==='lg'&&x.h===m[0]&&x.a===m[1]);
+        const home=done?done.gh:null, away=done?done.ga:null;
+        const opp=S.clubs[m[0]===S.clubId?m[1]:m[0]].name;
+        const res=done?(m[0]===S.clubId?home+' : '+away:away+' : '+home):'—';
+        h+='<tr'+(done?'':' class="myrow"')+'><td>'+w+'</td><td>'+(done?'':'🕐')+'</td><td>'+(m[0]===S.clubId?'🏠':'✈')+' vs '+esc(opp)+'</td><td>'+res+'</td></tr>';
+      }
+    }
+    if(S.euro&&EURO_WEEKS.includes(w)){
+      const done=S.history.find(x=>x.w===w&&x.type==='eu'&&(x.h===S.clubId||x.a===S.clubId));
+      if(done){
+        const res=done.h===S.clubId?done.gh+' : '+done.ga:done.ga+' : '+done.gh;
+        h+='<tr><td>'+w+'</td><td>🇪🇺</td><td>'+(done.h===S.clubId?'🏠':'✈')+' Еврокубок</td><td>'+res+'</td></tr>';
+      }
+    }
+  }
+  h+='</table>';
+  return h;
+}
+function tabTransfers(){
+  const c=myClub();
+  let h='<h3>Трансферы</h3>';
+  h+='<p>'+(windowsOpen()?'<span class="good">Окно ОТКРЫТО</span>':'<span class="badc">Окно закрыто</span>')+' · Бюджет: <b>'+fmtM(c.budget)+'</b></p>';
+  if(S.offers.length){
+    h+='<h3>Предложения по твоим игрокам</h3>';
+    S.offers.forEach((o,i)=>{
+      h+='<div class="player"><span class="pos">'+o.p.pos+'</span><span class="ovr">'+o.p.ovr+'</span>';
+      h+='<span class="nm">'+esc(o.p.name)+'<small>'+o.from+' предлагает '+fmtM(o.amount)+'</small></span>';
+      h+='<button class="primary" onclick="acceptOffer('+i+')">Принять</button><button onclick="rejectOffer('+i+')">Отклонить</button></div>';
+    });
+  }
+  h+='<h3>Рынок игроков</h3>';
+  if(!windowsOpen()) h+='<p class="muted">Покупать можно в туры 1–4 и 20–24. Продавать — тоже.</p>';
+  const list=marketList();
+  for(let i=0;i<list.length;i++){
+    const e=list[i];
+    const p=e.player;
+    h+='<div class="player"><span class="pos">'+p.pos+'</span><span class="ovr">'+p.ovr+'</span>';
+    h+='<span class="nm">'+esc(p.name)+'<small>'+(e.free?'Свободный агент':esc(e.club.name))+' · '+p.age+' лет · потенциал '+p.pot+' · цена '+(e.free?fmtM(p.value):fmtM(+(p.value*1.25).toFixed(1)))+'</small></span>';
+    h+=(windowsOpen()?'<button class="primary" onclick="buyM('+i+')">Купить</button>':'');
+    h+='</div>';
+  }
+  return h;
+}
+function tabEuro(){
+  let h='<h3>🇪🇺 Еврокубок — '+S.season+' сезон</h3>';
+  if(!S.euro){ h+='<p class="muted">Розыгрыш скоро начнётся.</p>'; return h; }
+  h+='<p class="muted">Стадия: <b>'+S.euro.round+'</b> · матчи в туры '+EURO_WEEKS.join(', ')+'.</p>';
+  if(S.euro.history.length){
+    h+='<h3>Прошедшие стадии</h3>';
+    for(const r of S.euro.history) h+='<p class="muted">'+r.round+': дальше прошли — '+r.winners.join(', ')+'.<br></p>';
+  }
+  if(S.euro.winner!=null){ h+='<p class="good">🏆 Победитель турнира: '+esc(S.clubs[S.euro.winner].name)+'</p>'; return h; }
+  h+='<h3>Пары текущей стадии</h3>';
+  for(const t of S.euro.ties){
+    const mine=(t[0]===S.clubId||t[1]===S.clubId);
+    const done=S.history.find(x=>x.w===S.week&&x.type==='eu'&&(x.h===t[0]&&x.a===t[1]||x.h===t[1]&&x.a===t[0]));
+    h+='<div class="player"><span class="nm"><b>'+esc(S.clubs[t[0]].name)+'</b> — <b>'+esc(S.clubs[t[1]].name)+'</b>'+(mine?' <span class="tag" style="color:var(--accent)">твой матч</span>':'')+(done?' <small>'+done.gh+':'+done.ga+'</small>':'')+'</span></div>';
+  }
+  return h;
+}
+function renderMatch(app){
+  const L=S.live;
+  const hc=S.clubs[L.home], ac=S.clubs[L.away];
+  let h='<div class="panel center"><span class="tag">'+(L.type==='eu'?'🇪🇺 Еврокубок':'🏟 Чемпионат')+' · тур '+Math.min(S.week,MAX_WEEK)+'</span>';
+  h+='<h2>'+esc(hc.name)+' — '+esc(ac.name)+'</h2>';
+  h+='<div class="score">'+L.hs+' : '+L.as+'<span>'+L.min+'-я минута</span></div></div>';
+  h+='<div class="panel"><b>Указания тренера:</b> ';
+  h+='<button onclick="tactic(\'attack\')">⚽ Атаковать</button>';
+  h+='<button onclick="tactic(\'park\')">🛡 Сушить игру</button>';
+  h+='<button onclick="tactic(\'normal\')">⚖ Обычный план</button>';
+  h+='<button onclick="toggleSub()">'+(L.subMode?'✖ Закрыть замены':'🔁 Замены')+'</button>';
+  h+=' <span class="muted">Замен осталось: '+L.subsLeft+'</span></div>';
+  if(L.subMode){
+    h+='<div class="panel"><h3>Замены</h3>';
+    if(!L.selOut) h+='<p class="muted">Сначала выбери игрока, которого заменишь (кликни по нему в списке основы).</p>';
+    else h+='<p class="muted">Замена: игрок на поле выбран. Теперь выбери запасного.</p>';
+    const rows=[['gk','ВРТ'],['def','ЗАЩ'],['mid','ПЗС'],['fw','НАП']];
+    h+='<h3>Основа (кликни, чтобы заменить)</h3>';
+    for(const r of rows){
+      L.xiH[r[0]].forEach((p,i)=>{
+        const sel=L.selOut&&L.selOut.pos===r[0]&&L.selOut.idx===i;
+        h+='<div class="player '+(sel?'sel':'')+'" onclick="selOut(\'h\',\''+r[0]+'\','+i+')"><span class="pos">'+r[1]+'</span><span class="ovr">'+p.ovr+'</span><span class="nm">'+esc(p.name)+'</span></div>';
+      });
+    }
+    h+='<h3>Запас</h3>';
+    L.xiH.bench.forEach((p,i)=>{
+      h+='<div class="player" onclick="doSub('+i+')"><span class="pos">'+p.pos+'</span><span class="ovr">'+p.ovr+'</span><span class="nm">'+esc(p.name)+'<small>нажми, чтобы выпустить</small></span></div>';
+    });
+    h+='</div>';
+  }
+  h+='<div class="panel"><h3>События матча</h3><div class="events">';
+  for(const e of L.events) h+='<div class="ev '+(e.cls||'')+'"><span class="m">'+e.m+'\''+'</span>'+esc(e.text)+'</div>';
+  h+='</div></div>';
+  h+='<div class="center"><button class="primary" onclick="liveTick(10)">▶ Играть 10 минут</button>';
+  h+='<button class="primary" onclick="liveTick(90)">⏩ До конца матча</button></div>';
+  app.innerHTML=h;
+}
+
+/* ---------- Запуск ---------- */
+function startApp(){ render(); }
+if(typeof document!=='undefined'&&typeof LEAGUES!=='undefined') startApp();
