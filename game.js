@@ -1,7 +1,8 @@
 'use strict';
 /* =========================================================
-   ФУТБОЛЬНЫЙ МЕНЕДЖЕР v4
+   ФУТБОЛЬНЫЙ МЕНЕДЖЕР v4.1
    Поле в матче · Еврокубок с группами · умные трансферы · экран карьеры
+   Защита от сбойных сохранений
    ========================================================= */
 
 /* ---------- Утилиты ---------- */
@@ -166,6 +167,7 @@ function roundRobin(ids){
 /* ---------- Состояние ---------- */
 let S=null;
 let startLeague=null, startTeam=-1, pendingSlot=-1;
+let startMsg=null;
 let autoTimer=null, autoOn=true, speedIdx=0;
 
 function newGame(clubId, clubsPre, slot){
@@ -194,22 +196,27 @@ const myClub=()=>S.clubs[S.clubId];
 const myLeague=()=>myClub().league;
 const windowsOpen=()=>(S.week<=4)||(S.week>=20&&S.week<=24);
 const wageTotal=(c)=>sum(c.players,p=>p.wage);
+function ratingOf(id){ const c=S.clubs[id]; return c?c.rating:0; }
 function addNews(t){ S.news.unshift({w:S.week,s:S.season,text:t}); if(S.news.length>40) S.news.pop(); }
 function msg(t){ S.msg=t; }
 
 function tableSort(lid){
-  const rows=Object.keys(S.table[lid]).map(id=>({id:+id, t:S.table[lid][id]}));
+  const t=S.table[lid];
+  if(!t) return [];
+  const rows=Object.keys(t).map(id=>({id:+id, t:t[id]})).filter(r=>S.clubs[r.id]);
   const allZero=rows.every(r=>r.t.pts===0);
-  if(allZero) return rows.map(r=>r.id).sort((a,b)=>S.clubs[b].rating-S.clubs[a].rating);
+  if(allZero) return rows.map(r=>r.id).sort((a,b)=>ratingOf(b)-ratingOf(a));
   return rows
-    .sort((a,b)=> b.t.pts-a.t.pts || (b.t.gf-b.t.ga)-(a.t.gf-a.t.ga) || b.t.gf-a.t.gf || S.clubs[b].rating-S.clubs[a].rating)
+    .sort((a,b)=> b.t.pts-a.t.pts || (b.t.gf-b.t.ga)-(a.t.gf-a.t.ga) || b.t.gf-a.t.gf || ratingOf(b)-ratingOf(a))
     .map(r=>r.id);
 }
 function groupSort(g){
-  return Object.keys(g.table).map(Number).sort((a,b)=>
-    g.table[b].pts-g.table[a].pts ||
-    (g.table[b].gf-g.table[b].ga)-(g.table[a].gf-g.table[a].ga) ||
-    g.table[b].gf-g.table[a].gf || S.clubs[b].rating-S.clubs[a].rating);
+  return Object.keys(g.table).map(Number)
+    .filter(id=>S.clubs[id])
+    .sort((a,b)=>
+      g.table[b].pts-g.table[a].pts ||
+      (g.table[b].gf-g.table[b].ga)-(g.table[a].gf-g.table[a].ga) ||
+      g.table[b].gf-g.table[a].gf || ratingOf(b)-ratingOf(a));
 }
 
 /* ---------- Состав ---------- */
@@ -286,11 +293,11 @@ function applyResult(hc,ac,gh,ga,isLeague,live){
 
 /* ---------- Еврокубок: группы и плей-офф ---------- */
 function setupEuro(){
-  const cand=[];
+  let cand=[];
   for(const L of LEAGUES){ const ids=tableSort(L.id); cand.push(...ids.slice(0,3)); }
   const fourths=[];
   for(const L of LEAGUES){ const ids=tableSort(L.id); if(ids.length>3) fourths.push(ids[3]); }
-  fourths.sort((a,b)=>S.clubs[b].rating-S.clubs[a].rating);
+  fourths.sort((a,b)=>ratingOf(b)-ratingOf(a));
   if(fourths.length) cand.push(fourths[0]);
   let guard=0;
   while(cand.length<16 && guard++<200){
@@ -299,9 +306,16 @@ function setupEuro(){
     const candId=ids[ri(4,5)];
     if(candId!=null && !cand.includes(candId)) cand.push(candId);
   }
-  cand.sort((a,b)=>S.clubs[b].rating-S.clubs[a].rating);
+  cand=cand.filter(id=>S.clubs[id]);
+  cand.sort((a,b)=>ratingOf(b)-ratingOf(a));
+  cand=cand.slice(0,16);
+  while(cand.length<16){
+    const extra=S.clubs.find(c=>!cand.includes(c.id));
+    if(!extra) break;
+    cand.push(extra.id);
+  }
   const groups=[[],[],[],[]];
-  cand.slice(0,16).forEach((id,i)=>{
+  cand.forEach((id,i)=>{
     const row=Math.floor(i/4), col=i%4;
     const pos=(row%2===0)?col:3-col;
     groups[pos].push(id);
@@ -326,7 +340,7 @@ function playoffResult(h,a,gh,ga){
   let winner;
   if(gh>ga) winner=h;
   else if(ga>gh) winner=a;
-  else winner=(S.clubs[h].rating+Math.random()*7>S.clubs[a].rating+Math.random()*7)?h:a;
+  else winner=(ratingOf(h)+Math.random()*7>ratingOf(a)+Math.random()*7)?h:a;
   P.winners.push(winner); P.ties.splice(ti,1);
   addNews('🇪🇺 Плей-офф: '+S.clubs[h].name+' — '+S.clubs[a].name+' '+gh+':'+ga+(gh===ga?', пенальти: '+S.clubs[winner].name:'')+'.');
 }
@@ -545,8 +559,8 @@ function adReward(){
 function stopAuto(){ if(autoTimer){ clearTimeout(autoTimer); autoTimer=null; } }
 function scheduleAuto(){
   stopAuto();
-  if(!S.live||!S.live.autoPlay||S.live.min>=90) return;
-  autoTimer=setTimeout(()=>{ autoTimer=null; if(S.live&&S.live.autoPlay) liveTick(10); }, SPEEDS[speedIdx].ms);
+  if(!S||!S.live||!S.live.autoPlay||S.live.min>=90) return;
+  autoTimer=setTimeout(()=>{ autoTimer=null; if(S&&S.live&&S.live.autoPlay) liveTick(10); }, SPEEDS[speedIdx].ms);
 }
 function toggleAuto(){
   if(!S.live) return;
@@ -677,7 +691,6 @@ function aiSub(side){
   if(!same) return;
   const arrs=['gk','def','mid','fw'];
   for(const k of arrs){ const i=xi[k].indexOf(out); if(i>=0){ xi[k].splice(i,1); xi[k].push(same); break; } }
-  xi.bench.splice(xi.bench.indexOf(out)||0,0);
   xi.bench.splice(xi.bench.indexOf(same),1);
   xi.bench.push(out);
 }
@@ -816,13 +829,22 @@ function save(){
 function loadSlot(n){
   stopAuto();
   const o=slotData(n);
-  if(!o){ msg('Слот пуст.'); render(); return; }
+  if(!o){ startMsg='Слот пуст.'; render(); return; }
+  if(!Array.isArray(o.clubs)||!o.table||!o.schedules){
+    startMsg='⚠ Слот '+n+' сделан в старой версии и несовместим. Начни новую карьеру в этом слоте.';
+    render(); return;
+  }
   S=o; S.slot=n;
   S.mkt=S.mkt||{q:'',pos:'all',sort:'ovr',tab:'search'};
-  if(!S.euro||!S.euro.groups){ setupEuro(); addNews('🇪🇺 Еврокубок перерисован: теперь группы и плей-офф.'); }
   if(S.live){ S.live=null; S.view='hub'; }
   if(S.view==='start') S.view='hub';
   S.msg=null;
+  try{
+    if(!S.euro||!S.euro.groups||!S.euro.stage) setupEuro();
+  }catch(e){
+    setupEuro();
+    S.msg='🇪🇺 Еврокубок перерисован под новую систему групп.';
+  }
   render();
 }
 function deleteSlot(n){
@@ -907,9 +929,15 @@ function slotCard(n){
   const o=slotData(n);
   let h='<div class="card">';
   h+='<b>Слот '+n+'</b>';
+  if(o && !Array.isArray(o.clubs)){
+    h+='<div class="muted">⚠ Сделан в старой версии</div>';
+    h+='<button onclick="deleteSlot('+n+')">🗑 Стереть</button>';
+    h+='</div>';
+    return h;
+  }
   if(o){
     const club=o.clubs[o.clubId];
-    h+='<div class="muted">'+esc(club?club.name:'?')+' · сезон '+o.season+' · тур '+Math.min(o.week,MAX_WEEK)+'</div>';
+    h+='<div class="muted">'+esc(club?club.name:'?')+' · сезон '+(o.season||1)+' · тур '+Math.min(o.week||1,MAX_WEEK)+'</div>';
     h+='<button class="primary" onclick="loadSlot('+n+')">▶ Продолжить</button>';
     h+='<button onclick="deleteSlot('+n+')">🗑 Стереть</button>';
   } else {
@@ -922,6 +950,7 @@ function slotCard(n){
 function renderStart(app){
   let h='<div class="startlogo">⚽ ФУТБОЛЬНЫЙ МЕНЕДЖЕР</div>';
   h+='<div class="center muted">Топ-5 лиг · 96 клубов · реальные игроки · Еврокубок с группами</div>';
+  if(startMsg) h+='<div class="panel good">'+esc(startMsg)+'</div>';
   h+='<div class="panel"><h2>Сохранения</h2><div class="grid g3">';
   for(let i=1;i<=SLOTS;i++) h+=slotCard(i);
   h+='</div></div>';
@@ -1011,7 +1040,7 @@ function tabOverview(){
   h+='</div>';
   if(S.euro){
     let euInfo='Не участвует';
-     if(S.euro.stage==='group'&&S.euro.groups.some(g=>g.teams.includes(S.clubId))) euInfo='Группа · '+(S.euro.md+1)+'-й тур';
+    if(S.euro.stage==='group'&&S.euro.groups.some(g=>g.teams.includes(S.clubId))) euInfo='Группа · '+(S.euro.md+1)+'-й тур';
     else if(S.euro.stage==='playoff') euInfo=S.euro.round;
     else if(S.euro.winner===S.clubId) euInfo='🏆 Победитель!';
     h+='<p class="muted">🇪🇺 Еврокубок: '+euInfo+'</p>';
@@ -1151,7 +1180,7 @@ function tabEuro(){
   h+='<p class="muted">Стадия: <b>'+S.euro.round+'</b> · туры '+EURO_WEEKS.join(', ')+'.</p>';
   if(S.euro.winner!=null){ h+='<p class="good">🏆 Победитель турнира: '+esc(S.clubs[S.euro.winner].name)+'</p>'; return h; }
   if(S.euro.stage==='group'){
-    h+='<p class="muted">Матадор '+(S.euro.md+1)+' из 3 · топ-2 из каждой группы идут в плей-офф.</p>';
+    h+='<p class="muted">Матчдень '+(S.euro.md+1)+' из 3 · топ-2 из каждой группы идут в плей-офф.</p>';
     for(const g of S.euro.groups){
       const ids=groupSort(g);
       h+='<h3>'+g.name+'</h3><table><tr><th>Клуб</th><th>И</th><th>В</th><th>Н</th><th>П</th><th>О</th></tr>';
