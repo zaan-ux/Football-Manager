@@ -53,5 +53,8 @@ padding:16px;font-family:monospace;white-space:pre-wrap;z-index:999;overflow:aut
     .catch(function(e){ fail('Ошибка загрузки: '+e.message); });
 })();
 </script>
+  <script>
+if('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  </script>
 </body>
 </html>
