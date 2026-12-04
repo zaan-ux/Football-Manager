@@ -206,7 +206,7 @@ function groupSort(g){
     .sort((a,b)=> g.table[b].pts-g.table[a].pts || (g.table[b].gf-g.table[b].ga)-(g.table[a].gf-g.table[a].ga) || g.table[b].gf-g.table[a].gf || ratingOf(b)-ratingOf(a));
 }
 const bucketOf=(pos)=>pos==='ВРТ'?'gk':(pos==='ЗАЩ'?'def':(pos==='ПЗС'?'mid':'fw'));
-const effOvr=(p)=>p.ovr*(0.72+0.28*((p.fit==null?100:p.fit)/100));
+const effOvr=(p)=>{ if(!p) return 60; return p.ovr*(0.72+0.28*((p.fit==null?100:p.fit)/100)); };
 function pickXI(c){
   const f=FORMS[c.formation]||FORMS['4-3-3'];
   const fit=c.players.filter(p=>p.inj===0);
