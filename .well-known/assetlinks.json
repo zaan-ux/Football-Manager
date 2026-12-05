@@ -1,8 +1,8 @@
 [{
-      "relation": ["delegate_permission/common.handle_all_urls"],
-      "target": {
-        "namespace": "android_app",
-        "package_name": "com.zaanux.footballmanager",
-        "sha256_cert_fingerprints": ["00:F5:2C:25:70:EF:C0:F3:FB:0A:0F:02:93:22:01:8C:2E:C4:1E:A8:03:5A:1C:E8:2C:C1:71:56:43:A7:6C:FB"]
-      }
-    }]
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "com.zaanux.footballmanager",
+    "sha256_cert_fingerprints": ["00:F5:2C:25:70:EF:C0:F3:FB:0A:0F:02:93:22:01:8C:2E:C4:1E:A8:03:5A:1C:E8:2C:C1:71:56:43:A7:6C:FB"]
+  }
+}]
