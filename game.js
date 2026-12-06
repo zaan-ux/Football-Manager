@@ -1,5 +1,5 @@
 'use strict';
-/* ФУТБОЛЬНЫЙ МЕНЕДЖЕР v5.3.2 — база v5.3 + светлая тема, меню сверху, кнопка «Назад» на доске, травмы втрое реже. Требует data.js ВЫШЕ game.js в index.html. */
+/* ФУТБОЛЬНЫЙ МЕНЕДЖЕР v5.3.3 — база v5.3.2 + трансферы с торгом: все игроки доступны, у клуба запрашиваемая цена, низкие предложения отклоняются. Требует data.js ВЫШЕ game.js в index.html. */
 const $=(id)=>document.getElementById(id);
 const ri=(a,b)=>Math.floor(a+Math.random()*(b-a+1));
 const pick=(a)=>a[Math.floor(Math.random()*a.length)];
@@ -441,7 +441,7 @@ function aiTransfers(){
     const cand=seller.players.filter(p=>p.ovr<=buyer.rating+2);
     if(!cand.length) continue;
     const p=pick(cand);
-    const cost=+(p.value*1.15).toFixed(1);
+    const cost=+(askingPrice(p,seller)).toFixed(1);
     if(buyer.budget<cost || seller.players.length<=18) continue;
     buyer.budget=+(buyer.budget-cost).toFixed(1);
     seller.budget=+(seller.budget+cost).toFixed(1);
@@ -469,7 +469,9 @@ function genOffers(){
   S.offers.push({p:p, from:b.name, amount:amount});
   addNews('📩 '+b.name+' предлагает '+fmtM(amount)+' за '+p.name+'. Смотри «Трансферы».');
 }
-const mPrice=(e)=>e.free?e.player.value:+(e.player.value*1.25).toFixed(1);
+const clubMarkup=(c)=>!c?1:(c.rating>=88?1.35:(c.rating>=84?1.22:(c.rating>=80?1.12:1.05)));
+const askingPrice=(p,c)=>c?+(p.value*clubMarkup(c)).toFixed(1):p.value;
+const mPrice=(e)=>e.free?e.player.value:askingPrice(e.player,e.club);
 function mktFiltered(){
   let list=marketList().slice();
   if(S.mkt.tab==='free') list=list.filter(e=>e.free);
@@ -483,6 +485,7 @@ function mktFiltered(){
 function setMktTab(t){ S.mkt.tab=t; render(); }
 function setMktPos(p){ S.mkt.pos=p; render(); }
 function setMktSort(s){ S.mkt.sort=s; render(); }
+function mktMore(){ S.mkt.limit=(S.mkt.limit||30)+30; render(); }
 function mktType(v){ S.mkt.q=v; render(); const el=$('mkt_q'); if(el){ el.focus(); try{el.setSelectionRange(v.length,v.length);}catch(e){} } }
 function marketList(){
   if(S.marketCache && S.marketCacheWeek===S.week) return S.marketCache;
@@ -491,11 +494,10 @@ function marketList(){
   const pool=[];
   for(const c of S.clubs){
     if(c.id===S.clubId) continue;
-    const top=c.players.slice().sort((a,b)=>b.ovr-a.ovr).slice(0,6);
-    for(const p of top) pool.push({club:c, player:p});
+    for(const p of c.players) pool.push({club:c, player:p});
   }
   shuffle(pool);
-  list.push(...pool.slice(0,24));
+  list.push(...pool);
   S.marketCache=list; S.marketCacheWeek=S.week;
   return list;
 }
@@ -505,15 +507,36 @@ function buyM(i){
   const c=myClub();
   if(!windowsOpen()){ msg('⛔ Трансферное окно закрыто! Окна: туры 1–4 и 20–24.'); render(); return; }
   if(c.players.length>=30){ msg('⛔ Состав переполнен (максимум 30 игроков).'); render(); return; }
-  const cost=mPrice(entry);
-  if(c.budget<cost){ msg('⛔ Не хватает бюджета: нужно '+fmtM(cost)+'.'); render(); return; }
-  c.budget=+(c.budget-cost).toFixed(1);
-  if(entry.free){ const i2=S.freeAgents.indexOf(entry.player); if(i2>=0) S.freeAgents.splice(i2,1); }
-  else { const i2=entry.club.players.indexOf(entry.player); if(i2>=0) entry.club.players.splice(i2,1); }
-  entry.player.fit=100;
-  c.players.push(entry.player);
-  addNews('✅ '+c.name+' подписал '+entry.player.name+' ('+entry.player.pos+', рейтинг '+entry.player.ovr+') за '+fmtM(cost)+'.');
-  S.marketCache=null;
+  const p=entry.player;
+  if(entry.free){
+    const cost=mPrice(entry);
+    if(c.budget<cost){ msg('⛔ Не хватает бюджета: нужно '+fmtM(cost)+'.'); render(); return; }
+    c.budget=+(c.budget-cost).toFixed(1);
+    const i2=S.freeAgents.indexOf(p); if(i2>=0) S.freeAgents.splice(i2,1);
+    p.fit=100; c.players.push(p);
+    addNews('✅ '+c.name+' подписал свободного агента '+p.name+' ('+p.ovr+') за '+fmtM(cost)+'.');
+    S.marketCache=null; save(); render(); return;
+  }
+  const ask=mPrice(entry);
+  const seller=entry.club;
+  if(seller.players.length<=18){ msg('⛔ '+seller.name+' не продаст '+p.name+': состав останется ниже минимума.'); render(); return; }
+  const inp=prompt('Предложение за '+p.name+'\nКлуб '+seller.name+' хочет около '+fmtM(ask)+'\nТвой бюджет: '+fmtM(c.budget), String(Math.round(ask)));
+  if(inp==null) return;
+  const off=Math.round(parseFloat(String(inp).replace(',','.'))*10)/10;
+  if(!off||off<=0){ msg('⛔ Некорректная сумма.'); render(); return; }
+  if(off>c.budget){ msg('⛔ В бюджете нет столько: есть '+fmtM(c.budget)+'.'); render(); return; }
+  const complete=()=>{
+    c.budget=+(c.budget-off).toFixed(1);
+    seller.budget=+(seller.budget+off).toFixed(1);
+    const i2=seller.players.indexOf(p); if(i2>=0) seller.players.splice(i2,1);
+    p.fit=100; c.players.push(p);
+    addNews('✅ '+c.name+' купил '+p.name+' ('+p.ovr+') у '+seller.name+' за '+fmtM(off)+'.');
+    S.marketCache=null; save(); render();
+  };
+  if(off>=ask){ complete(); return; }
+  if(off>=ask*0.9 && chance(0.5)){ msg('🤝 '+seller.name+' после раздумий согласился на '+fmtM(off)+' за '+p.name+'.'); complete(); return; }
+  addNews('❌ '+seller.name+' отклонил предложение '+fmtM(off)+' за '+p.name+'. Клуб просит '+fmtM(ask)+'.');
+  msg('❌ '+seller.name+' отказал: мало денег. Цена клуба — '+fmtM(ask)+'.');
   save(); render();
 }
 function sellPlayer(idx){
@@ -1320,15 +1343,19 @@ function tabTransfers(){
   h+='<button class="'+(S.mkt.sort==='cheap'?'on':'')+'" onclick="setMktSort(\'cheap\')">↘ Дешевле</button>';
   h+='<button class="'+(S.mkt.sort==='exp'?'on':'')+'" onclick="setMktSort(\'exp\')">↗ Дороже</button>';
   h+='</div>';
+  S.mkt.limit=S.mkt.limit||30;
   const list=mktFiltered();
   if(!list.length) h+='<p class="muted">Никого не найдено. Попробуй другой запрос.</p>';
-  for(let i=0;i<list.length;i++){
-    const e=list[i], p=e.player;
+  const shown=list.slice(0,S.mkt.limit);
+  for(let i=0;i<shown.length;i++){
+    const e=shown[i], p=e.player;
+    const priceLbl=e.free?('цена '+fmtM(mPrice(e))):('просит '+fmtM(mPrice(e)));
     h+='<div class="player"><span class="pos">'+p.pos+'</span><span class="ovr">'+p.ovr+'</span>';
-    h+='<span class="nm">'+avatarHTML(p)+esc(p.name)+'<small>#'+(p.num||'?')+' · '+(e.free?'Свободный агент':esc(e.club.name))+' · '+p.age+' лет · голы '+(p.goals||0)+' · цена '+fmtM(mPrice(e))+'</small></span>';
-    h+=(windowsOpen()?'<button class="primary" onclick="buyM('+i+')">Купить</button>':'');
+    h+='<span class="nm">'+avatarHTML(p)+esc(p.name)+'<small>#'+(p.num||'?')+' · '+(e.free?'Свободный агент':esc(e.club.name))+' · '+p.age+' лет · голы '+(p.goals||0)+' · '+priceLbl+'</small></span>';
+    h+=(windowsOpen()?'<button class="primary" onclick="buyM('+i+')">'+(e.free?'Купить':'Предложить')+'</button>':'');
     h+='</div>';
   }
+  if(list.length>shown.length) h+='<div class="center"><button onclick="mktMore()">Показать ещё ('+(list.length-shown.length)+')</button></div>';
   return h;
 }
 function tabEuro(){
@@ -1461,4 +1488,4 @@ function startApp(){
 if(typeof document!=='undefined'){
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',startApp);
   else startApp();
-   }
+  }
