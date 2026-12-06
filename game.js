@@ -1,5 +1,5 @@
 'use strict';
-/* ФУТБОЛЬНЫЙ МЕНЕДЖЕР v5.3.4 — база v5.3.3 + экран предложения цены вместо системного окна (работает в PWA). Требует data.js ВЫШЕ game.js в index.html. */
+/* ФУТБОЛЬНЫЙ МЕНЕДЖЕР v5.3.6 — база v5.3.5 + карточка игрока в «Составе»: статистика, контракт, продажа с потолком цены по рейтингу (60-75:+3, 75-80:+5, 80-85:+10, 85-91:+30 млн €). Требует data.js ВЫШЕ game.js в index.html. */
 const $=(id)=>document.getElementById(id);
 const ri=(a,b)=>Math.floor(a+Math.random()*(b-a+1));
 const pick=(a)=>a[Math.floor(Math.random()*a.length)];
@@ -122,6 +122,19 @@ function genPlayers(league,rating){
   });
   return players;
 }
+function fillSquad(list,league,rating){
+  const need={'ВРТ':3,'ЗАЩ':7,'ПЗС':8,'НАП':4};
+  const cnt={};
+  for(const p of list) cnt[p.pos]=(cnt[p.pos]||0)+1;
+  while(list.length<22){
+    let pos=null;
+    for(const k of ['ВРТ','ЗАЩ','ПЗС','НАП']){ if((cnt[k]||0)<need[k]){ pos=k; break; } }
+    if(!pos) pos=pick(['ВРТ','ЗАЩ','ПЗС','НАП']);
+    list.push(mkPlayer(genName(league),pos,clamp(rating-ri(1,8),55,88),ri(17,29)));
+    cnt[pos]=(cnt[pos]||0)+1;
+  }
+  return list;
+}
 function realPlayers(list,rating){
   return list.map(t=>{
     const age=ri(19,33);
@@ -136,9 +149,10 @@ function buildWorld(){
   const clubs=[]; let id=0;
   for(const L of LEAGUES){
     for(const t of L.teams){
+      const base=t.players?realPlayers(t.players,t.r):genPlayers(L.id,t.r);
       clubs.push({id:id, league:L.id, name:t.n, stadium:t.s, rating:t.r, formation:'4-3-3',
         budget:clamp(Math.round((t.r-68)*15+20),20,200),
-        players:t.players?realPlayers(t.players,t.r):genPlayers(L.id,t.r),
+        players:fillSquad(base,L.id,t.r),
         morale:70, adUsed:false});
       id++;
     }
@@ -176,7 +190,7 @@ function newGame(clubId, clubsPre, slot){
   S={view:'hub', tab:'ov', msg:null, clubId:clubId, slot:slot, season:1, week:1, clubs:clubs,
      schedules:schedules, table:table, euro:null, news:[], history:[], offers:[],
      freeAgents:[], marketCache:null, marketCacheWeek:-1, weekPlayed:[], live:null, pre:null,
-     trophies:[], trust:{owner:65,fans:65}, sacked:false, offerScr:null,
+     trophies:[], trust:{owner:65,fans:65}, sacked:false, offerScr:null, sellScr:null,
      mkt:{q:'',pos:'all',sort:'ovr',tab:'search'}};
   genFreeAgents();
   setupEuro();
@@ -557,6 +571,29 @@ function sellPlayer(idx){
   c.budget=+(c.budget+price).toFixed(1);
   c.players.splice(idx,1);
   addNews('💰 '+p.name+' продан за '+fmtM(price)+'.');
+  save(); render();
+}
+const sellCap=(p)=>(p.ovr<=75?3:(p.ovr<=80?5:(p.ovr<=85?10:30)));
+function openPlayer(idx){ const p=myClub().players[idx]; if(!p) return; S.sellScr={p:p}; render(); }
+function closePlayer(){ S.sellScr=null; render(); }
+function doSell(){
+  const s=S.sellScr;
+  if(!s) return;
+  const c=myClub(), p=s.p;
+  if(!windowsOpen()){ msg('⛔ Трансферное окно закрыто! Окна: туры 1–4 и 20–24.'); render(); return; }
+  if(c.players.length<=16){ msg('⛔ Нельзя продавать: в составе должно оставаться минимум 16 игроков.'); render(); return; }
+  const el=$('sell_amt');
+  if(!el) return;
+  const price=Math.round(parseFloat(String(el.value).replace(',','.'))*10)/10;
+  if(!price||price<=0){ msg('⛔ Некорректная сумма.'); render(); return; }
+  const cap=sellCap(p);
+  if(price>p.value+cap){ msg('⛔ Максимум для '+p.name+': '+fmtM(p.value+cap)+' — потолок зависит от рейтинга.'); render(); return; }
+  const idx=c.players.indexOf(p);
+  if(idx<0){ S.sellScr=null; render(); return; }
+  c.players.splice(idx,1);
+  c.budget=+(c.budget+price).toFixed(1);
+  addNews('💰 '+p.name+' продан за '+fmtM(price)+'.');
+  S.sellScr=null;
   save(); render();
 }
 function acceptOffer(i){
@@ -1000,7 +1037,7 @@ function endSeason(){
   }
   setupEuro();
   genFreeAgents();
-  S.marketCache=null; S.offers=[]; S.live=null; S.pre=null; S.view='hub'; S.offerScr=null;
+  S.marketCache=null; S.offers=[]; S.live=null; S.pre=null; S.view='hub'; S.offerScr=null; S.sellScr=null;
   addNews('📅 Начинается сезон '+S.season+'! Новая жеребьёвка лиг и Еврокубка.');
 }
 function slotKey(n){ return 'fm_save_slot'+n; }
@@ -1032,6 +1069,7 @@ function loadSlot(n){
   if(S.sacked==null) S.sacked=false;
   for(const c of S.clubs){
     c.budget=Math.min(+(+c.budget).toFixed(1),200);
+    if(c.players.length<22) fillSquad(c.players,c.league,c.rating);
     for(const p of c.players){
       if(p.goals==null) p.goals=0;
       if(p.fit==null) p.fit=100;
@@ -1039,7 +1077,7 @@ function loadSlot(n){
   }
   if(S.live) S.live=null;
   if(S.pre) S.pre=null;
-  S.view='hub'; S.msg=null; S.offerScr=null;
+  S.view='hub'; S.msg=null; S.offerScr=null; S.sellScr=null;
   try{
     if(!S.euro||!S.euro.groups||!S.euro.stage) setupEuro();
   }catch(e){
@@ -1264,7 +1302,27 @@ function tabOverview(){
 function tabSquad(){
   const c=myClub();
   let h='<h3>Заявка клуба</h3>';
-  h+='<p class="muted">Игроков: '+c.players.length+' из 30 · мин. 16. Схема и стартовый состав — на доске перед матчем. 🔋 — свежесть.</p>';
+  h+='<p class="muted">Игроков: '+c.players.length+' из 30 · мин. 16. Нажми на игрока — карточка со статистикой и продажей.</p>';
+  if(S.sellScr){
+    const p=S.sellScr.p;
+    const cap=sellCap(p);
+    const maxP=+(p.value+cap).toFixed(1);
+    h+='<div class="panel good">';
+    h+='<h3>'+esc(p.name)+'</h3>';
+    h+='<p class="muted">'+p.pos+' · рейтинг <b>'+p.ovr+'</b> · возраст '+p.age+' лет · потенциал '+p.pot+'</p>';
+    h+='<div class="grid g2">';
+    h+='<div class="card"><b>'+(p.goals||0)+'</b><div class="muted">Голы в сезоне</div></div>';
+    h+='<div class="card"><b>'+(p.fit==null?100:p.fit)+'%</b><div class="muted">Свежесть</div></div>';
+    h+='<div class="card"><b>'+fmtM(p.wage*0.6)+'</b><div class="muted">Зарплата в неделю</div></div>';
+    h+='<div class="card"><b>'+fmtM(p.value)+'</b><div class="muted">Рыночная цена</div></div>';
+    h+='</div>';
+    if(p.inj>0) h+='<p class="badc">🚑 Травма: вне игры ещё '+p.inj+' нед.</p>';
+    h+='<p class="muted">📋 Контракт до конца сезона '+S.season+'. Потолок цены по рейтингу: <b>'+fmtM(maxP)+'</b> (рыночная цена +'+cap+' млн €).</p>';
+    h+='<input id="sell_amt" class="mkt" type="number" step="0.1" min="0" inputmode="decimal" value="'+p.value+'">';
+    h+='<div class="center"><button class="primary" onclick="doSell()">Продать за эту сумму</button> <button onclick="closePlayer()">← Назад</button></div>';
+    h+='</div>';
+    return h;
+  }
   const groups=[['ВРТ','Вратари'],['ЗАЩ','Защитники'],['ПЗС','Полузащитники'],['НАП','Нападающие']];
   for(const g of groups){
     const list=c.players.filter(p=>p.pos===g[0]).sort((a,b)=>b.ovr-a.ovr);
@@ -1273,11 +1331,10 @@ function tabSquad(){
       const idx=c.players.indexOf(p);
       const f=p.fit==null?100:p.fit;
       const tired=p.inj===0&&f<55;
-      h+='<div class="player'+(tired?' tired':'')+'"><span class="pos">'+p.pos+'</span><span class="ovr">'+p.ovr+'</span>';
+      h+='<div class="player'+(tired?' tired':'')+'" onclick="openPlayer('+idx+')"><span class="pos">'+p.pos+'</span><span class="ovr">'+p.ovr+'</span>';
       h+='<span class="nm">'+avatarHTML(p)+esc(p.name)+'<small>#'+(p.num||'?')+' · '+p.age+' лет · голы '+(p.goals||0)+' · цена '+fmtM(p.value)+'</small></span>';
       if(p.inj>0) h+='<span class="tag" style="color:var(--bad)">🚑 '+p.inj+' нед.</span>';
       else h+=fitTag(p);
-      if(windowsOpen()) h+='<button onclick="sellPlayer('+idx+')">Продать</button>';
       h+='</div>';
     });
   }
@@ -1508,4 +1565,4 @@ function startApp(){
 if(typeof document!=='undefined'){
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',startApp);
   else startApp();
-   }
+    }
