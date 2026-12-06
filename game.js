@@ -1,5 +1,5 @@
 'use strict';
-/* ФУТБОЛЬНЫЙ МЕНЕДЖЕР v5.3.3 — база v5.3.2 + трансферы с торгом: все игроки доступны, у клуба запрашиваемая цена, низкие предложения отклоняются. Требует data.js ВЫШЕ game.js в index.html. */
+/* ФУТБОЛЬНЫЙ МЕНЕДЖЕР v5.3.4 — база v5.3.3 + экран предложения цены вместо системного окна (работает в PWA). Требует data.js ВЫШЕ game.js в index.html. */
 const $=(id)=>document.getElementById(id);
 const ri=(a,b)=>Math.floor(a+Math.random()*(b-a+1));
 const pick=(a)=>a[Math.floor(Math.random()*a.length)];
@@ -176,7 +176,7 @@ function newGame(clubId, clubsPre, slot){
   S={view:'hub', tab:'ov', msg:null, clubId:clubId, slot:slot, season:1, week:1, clubs:clubs,
      schedules:schedules, table:table, euro:null, news:[], history:[], offers:[],
      freeAgents:[], marketCache:null, marketCacheWeek:-1, weekPlayed:[], live:null, pre:null,
-     trophies:[], trust:{owner:65,fans:65}, sacked:false,
+     trophies:[], trust:{owner:65,fans:65}, sacked:false, offerScr:null,
      mkt:{q:'',pos:'all',sort:'ovr',tab:'search'}};
   genFreeAgents();
   setupEuro();
@@ -517,28 +517,37 @@ function buyM(i){
     addNews('✅ '+c.name+' подписал свободного агента '+p.name+' ('+p.ovr+') за '+fmtM(cost)+'.');
     S.marketCache=null; save(); render(); return;
   }
-  const ask=mPrice(entry);
   const seller=entry.club;
   if(seller.players.length<=18){ msg('⛔ '+seller.name+' не продаст '+p.name+': состав останется ниже минимума.'); render(); return; }
-  const inp=prompt('Предложение за '+p.name+'\nКлуб '+seller.name+' хочет около '+fmtM(ask)+'\nТвой бюджет: '+fmtM(c.budget), String(Math.round(ask)));
-  if(inp==null) return;
-  const off=Math.round(parseFloat(String(inp).replace(',','.'))*10)/10;
+  S.offerScr={p:p, clubId:seller.id, ask:mPrice(entry)};
+  render();
+}
+function doOffer(){
+  const o=S.offerScr;
+  if(!o) return;
+  const el=$('offer_amt');
+  if(!el) return;
+  const off=Math.round(parseFloat(String(el.value).replace(',','.'))*10)/10;
   if(!off||off<=0){ msg('⛔ Некорректная сумма.'); render(); return; }
+  const c=myClub();
   if(off>c.budget){ msg('⛔ В бюджете нет столько: есть '+fmtM(c.budget)+'.'); render(); return; }
+  const seller=S.clubs[o.clubId], p=o.p;
   const complete=()=>{
     c.budget=+(c.budget-off).toFixed(1);
     seller.budget=+(seller.budget+off).toFixed(1);
     const i2=seller.players.indexOf(p); if(i2>=0) seller.players.splice(i2,1);
     p.fit=100; c.players.push(p);
     addNews('✅ '+c.name+' купил '+p.name+' ('+p.ovr+') у '+seller.name+' за '+fmtM(off)+'.');
-    S.marketCache=null; save(); render();
+    S.offerScr=null; S.marketCache=null; save(); render();
   };
-  if(off>=ask){ complete(); return; }
-  if(off>=ask*0.9 && chance(0.5)){ msg('🤝 '+seller.name+' после раздумий согласился на '+fmtM(off)+' за '+p.name+'.'); complete(); return; }
-  addNews('❌ '+seller.name+' отклонил предложение '+fmtM(off)+' за '+p.name+'. Клуб просит '+fmtM(ask)+'.');
-  msg('❌ '+seller.name+' отказал: мало денег. Цена клуба — '+fmtM(ask)+'.');
+  if(off>=o.ask){ complete(); return; }
+  if(off>=o.ask*0.9 && chance(0.5)){ msg('🤝 '+seller.name+' после раздумий согласился на '+fmtM(off)+' за '+p.name+'.'); complete(); return; }
+  S.offerScr=null;
+  addNews('❌ '+seller.name+' отклонил предложение '+fmtM(off)+' за '+p.name+'. Клуб просит '+fmtM(o.ask)+'.');
+  msg('❌ '+seller.name+' отказал: мало денег. Цена клуба — '+fmtM(o.ask)+'.');
   save(); render();
 }
+function cancelOffer(){ S.offerScr=null; render(); }
 function sellPlayer(idx){
   const c=myClub();
   if(!windowsOpen()){ msg('⛔ Трансферное окно закрыто! Окна: туры 1–4 и 20–24.'); render(); return; }
@@ -991,7 +1000,7 @@ function endSeason(){
   }
   setupEuro();
   genFreeAgents();
-  S.marketCache=null; S.offers=[]; S.live=null; S.pre=null; S.view='hub';
+  S.marketCache=null; S.offers=[]; S.live=null; S.pre=null; S.view='hub'; S.offerScr=null;
   addNews('📅 Начинается сезон '+S.season+'! Новая жеребьёвка лиг и Еврокубка.');
 }
 function slotKey(n){ return 'fm_save_slot'+n; }
@@ -1030,7 +1039,7 @@ function loadSlot(n){
   }
   if(S.live) S.live=null;
   if(S.pre) S.pre=null;
-  S.view='hub'; S.msg=null;
+  S.view='hub'; S.msg=null; S.offerScr=null;
   try{
     if(!S.euro||!S.euro.groups||!S.euro.stage) setupEuro();
   }catch(e){
@@ -1324,6 +1333,17 @@ function tabTransfers(){
   let left='';
   if(windowsOpen()) left=(S.week<=4)?' · осталось '+(5-S.week)+' нед.':' · осталось '+(25-S.week)+' нед.';
   h+='<p>'+(windowsOpen()?'<span class="good">Окно ОТКРЫТО'+left+'</span>':'<span class="badc">Окно закрыто · туры 1–4 и 20–24</span>')+' · Бюджет: <b>'+fmtM(c.budget)+'</b></p>';
+  if(S.offerScr){
+    const o=S.offerScr, seller=S.clubs[o.clubId];
+    h+='<div class="panel good">';
+    h+='<h3>Предложение за '+esc(o.p.name)+'</h3>';
+    h+='<p class="muted">'+esc(seller.name)+' · рейтинг '+o.p.ovr+' · '+o.p.pos+'. Клуб просит <b>'+fmtM(o.ask)+'</b>. Твой бюджет: '+fmtM(c.budget)+'.</p>';
+    h+='<input id="offer_amt" class="mkt" type="number" step="0.1" min="0" inputmode="decimal" value="'+o.ask+'">';
+    h+='<div class="center"><button class="primary" onclick="doOffer()">Отправить предложение</button> <button onclick="cancelOffer()">Отмена</button></div>';
+    h+='<p class="muted">Предложение от 90% цены клуб иногда принимает. Ниже — почти всегда отказ.</p>';
+    h+='</div>';
+    return h;
+  }
   if(S.offers.length){
     h+='<h3>Предложения по твоим игрокам</h3>';
     S.offers.forEach((o,i)=>{
@@ -1488,4 +1508,4 @@ function startApp(){
 if(typeof document!=='undefined'){
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',startApp);
   else startApp();
-  }
+   }
